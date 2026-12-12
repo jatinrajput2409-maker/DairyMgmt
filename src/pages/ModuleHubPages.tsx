@@ -1,0 +1,210 @@
+import React, { useState } from 'react';
+import {
+  Calculator,
+  Droplets,
+  Factory,
+  History,
+  Milk,
+  Package,
+  ShoppingCart,
+  Table2,
+  Truck,
+  UserCheck,
+  UserPlus,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { useDairy } from '../context/DairyContext';
+import { ModuleTabsShell } from '../components/ui/ModuleTabsShell';
+import { MilkCollectionPage } from './MilkCollectionPage';
+import { ManagerMilkCollectionPage } from './ManagerMilkCollectionPage';
+import { ManagerFarmerHistoryPage } from './ManagerFarmerHistoryPage';
+import { FarmerOnboardPage } from './FarmerOnboardPage';
+import { MilkRateSheetPage } from './MilkRateSheetPage';
+import { FarmersPage } from './FarmersPage';
+import { RateEnginePage } from './RateEnginePage';
+import { MilkPurchasePage } from './MilkPurchasePage';
+import { PosBillingPage } from './PosBillingPage';
+import { CustomersPage } from './CustomersPage';
+import { DeliveryPage } from './DeliveryPage';
+import { ProductsAndInventoryPage } from './ProductsAndInventoryPage';
+import { ProcessingPage } from './ProcessingPage';
+import { AccountingAndExpensesPage } from './AccountingAndExpensesPage';
+import { EmployeesPage } from './EmployeesPage';
+import { AuthAndSetupPage } from './AuthAndSetupPage';
+
+export const ProcurementModule: React.FC = () => {
+  const { activeSubTab, openModule, roleView } = useDairy();
+
+  const allTabs = [
+    { id: 'collection', label: 'Daily Collection', icon: <Droplets className="h-3.5 w-3.5" /> },
+    { id: 'onboard', label: 'Farmer Onboard', icon: <UserPlus className="h-3.5 w-3.5" /> },
+    { id: 'rate_sheet', label: 'Milk Rate Sheet', icon: <Table2 className="h-3.5 w-3.5" /> },
+    { id: 'farmers', label: 'Farmers List', icon: <Users className="h-3.5 w-3.5" /> },
+    { id: 'rates', label: 'Milk Rates', icon: <Calculator className="h-3.5 w-3.5" /> },
+    { id: 'purchases', label: 'Milk Purchase', icon: <Milk className="h-3.5 w-3.5" /> },
+  ];
+
+  // For Manager, highlight Farmer Onboard & Milk Rate Sheet right at the top tab bar
+  const orderedTabs =
+    roleView === 'manager'
+      ? [allTabs[1], allTabs[2], allTabs[0], allTabs[3], allTabs[5]]
+      : roleView === 'user'
+        ? [allTabs[0], allTabs[2], allTabs[3]]
+        : allTabs;
+
+  const currentTab = orderedTabs.some((t) => t.id === activeSubTab) ? activeSubTab : orderedTabs[0].id;
+
+  return (
+    <ModuleTabsShell
+      title="Milk & Farmers"
+      tabs={orderedTabs}
+      activeTab={currentTab}
+      onTabChange={(id) => openModule('procurement', id)}
+    >
+      {currentTab === 'collection' && <MilkCollectionPage />}
+      {currentTab === 'onboard' && <FarmerOnboardPage />}
+      {currentTab === 'rate_sheet' && <MilkRateSheetPage />}
+      {currentTab === 'farmers' && <FarmersPage />}
+      {currentTab === 'rates' && <RateEnginePage />}
+      {currentTab === 'purchases' && <MilkPurchasePage />}
+    </ModuleTabsShell>
+  );
+};
+
+export const SalesModule: React.FC = () => {
+  const { activeSubTab, openModule } = useDairy();
+
+  const tabs = [
+    { id: 'pos', label: 'POS Billing', icon: <ShoppingCart className="h-3.5 w-3.5" /> },
+    { id: 'customers', label: 'Customers', icon: <UserCheck className="h-3.5 w-3.5" /> },
+    { id: 'delivery', label: 'Daily Delivery', icon: <Truck className="h-3.5 w-3.5" /> },
+  ];
+  const currentTab = tabs.some((t) => t.id === activeSubTab) ? activeSubTab : tabs[0].id;
+
+  return (
+    <ModuleTabsShell
+      title="Sales & Delivery"
+      tabs={tabs}
+      activeTab={currentTab}
+      onTabChange={(id) => openModule('sales', id)}
+    >
+      {currentTab === 'pos' && <PosBillingPage />}
+      {currentTab === 'customers' && <CustomersPage />}
+      {currentTab === 'delivery' && <DeliveryPage />}
+    </ModuleTabsShell>
+  );
+};
+
+export const InventoryPlantModule: React.FC = () => {
+  const { activeSubTab, openModule, roleView } = useDairy();
+
+  const allTabs = [
+    { id: 'inventory', label: 'Products & Stock', icon: <Package className="h-3.5 w-3.5" /> },
+    { id: 'processing', label: 'Make Products', icon: <Factory className="h-3.5 w-3.5" /> },
+  ];
+  const tabs = roleView === 'user' ? allTabs.slice(0, 1) : allTabs;
+  const currentTab = tabs.some((t) => t.id === activeSubTab) ? activeSubTab : tabs[0].id;
+
+  return (
+    <ModuleTabsShell
+      title="Stock & Processing"
+      tabs={tabs}
+      activeTab={currentTab}
+      onTabChange={(id) => openModule('inventory_plant', id)}
+    >
+      {currentTab === 'inventory' && <ProductsAndInventoryPage />}
+      {currentTab === 'processing' && <ProcessingPage />}
+    </ModuleTabsShell>
+  );
+};
+
+export const FinanceTeamModule: React.FC = () => {
+  const { activeSubTab, openModule } = useDairy();
+
+  const tabs = [
+    { id: 'accounting', label: 'Payments & Expenses', icon: <Wallet className="h-3.5 w-3.5" /> },
+    { id: 'employees', label: 'Staff & Salary', icon: <Users className="h-3.5 w-3.5" /> },
+  ];
+  const currentTab = tabs.some((t) => t.id === activeSubTab) ? activeSubTab : tabs[0].id;
+
+  return (
+    <ModuleTabsShell
+      title="Accounts & Staff"
+      tabs={tabs}
+      activeTab={currentTab}
+      onTabChange={(id) => openModule('finance_team', id)}
+    >
+      {currentTab === 'accounting' && <AccountingAndExpensesPage />}
+      {currentTab === 'employees' && <EmployeesPage />}
+    </ModuleTabsShell>
+  );
+};
+
+export const SetupModule: React.FC = () => {
+  return <AuthAndSetupPage />;
+};
+
+export const ManagerOnboardModule: React.FC = () => {
+  return (
+    <ModuleTabsShell
+      title="Farmer Onboard"
+      tabs={[{ id: 'onboard', label: 'New Farmer Registration', icon: <UserPlus className="h-3.5 w-3.5" /> }]}
+      activeTab="onboard"
+      onTabChange={() => {}}
+    >
+      <FarmerOnboardPage />
+    </ModuleTabsShell>
+  );
+};
+
+export const ManagerCollectionModule: React.FC = () => {
+  return (
+    <ModuleTabsShell
+      title="Milk Collection"
+      tabs={[{ id: 'collect', label: 'Daily Milk Collection', icon: <Droplets className="h-3.5 w-3.5" /> }]}
+      activeTab="collect"
+      onTabChange={() => {}}
+    >
+      <ManagerMilkCollectionPage />
+    </ModuleTabsShell>
+  );
+};
+
+export const ManagerRateSheetModule: React.FC = () => {
+  const [sheetViewMode, setSheetViewMode] = useState<'list' | 'sheet'>('list');
+
+  return (
+    <ModuleTabsShell
+      title="Milk Rate Sheet"
+      tabs={[{ id: 'sheet', label: 'Rate Sheets', icon: <Table2 className="h-3.5 w-3.5" /> }]}
+      activeTab="sheet"
+      onTabChange={() => {}}
+      onBack={sheetViewMode === 'sheet' ? () => setSheetViewMode('list') : undefined}
+    >
+      <MilkRateSheetPage
+        viewMode={sheetViewMode}
+        onViewModeChange={setSheetViewMode}
+      />
+    </ModuleTabsShell>
+  );
+};
+
+export const ManagerFarmerHistoryModule: React.FC = () => {
+  return (
+    <ModuleTabsShell
+      title="Farmer History"
+      tabs={[
+        {
+          id: 'history',
+          label: 'Weekly / Monthly History & Summary',
+          icon: <History className="h-3.5 w-3.5" />,
+        },
+      ]}
+      activeTab="history"
+      onTabChange={() => {}}
+    >
+      <ManagerFarmerHistoryPage />
+    </ModuleTabsShell>
+  );
+};

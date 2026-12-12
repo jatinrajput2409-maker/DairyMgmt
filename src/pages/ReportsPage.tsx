@@ -1,0 +1,223 @@
+import React, { useMemo, useState } from 'react';
+import { FileSpreadsheet, FileText } from 'lucide-react';
+import { useDairy } from '../context/DairyContext';
+import { Card, exportToExcel, exportToPdf, formatINR } from '../components/ui/Common';
+import { TODAY, YESTERDAY } from '../data/mockData';
+
+const REPORT_TYPES = [
+  'Milk Collection Report',
+  'Farmer-wise Collection Report',
+  'FAT & SNF Quality Report',
+  'Morning / Evening Shift Report',
+  'Milk Purchases Report',
+  'Milk & POS Sales Report',
+  'Customer-wise Sales & Dues',
+  'Delivery Performance Report',
+  'Milk Processing Yield Report',
+  'Product & Milk Stock Report',
+  'Payment & Cashbook Report',
+  'Expenses Breakdown Report',
+  'Profit & Loss Summary',
+  'GST Tax Summary Report',
+  'Employee Payroll & Attendance',
+] as const;
+
+export const ReportsPage: React.FC = () => {
+  const {
+    collections,
+    farmers,
+    purchases,
+    posInvoices,
+    customers,
+    deliveries,
+    processingBatches,
+    products,
+    payments,
+    expenses,
+    employees,
+  } = useDairy();
+
+  const [selectedReport, setSelectedReport] = useState<(typeof REPORT_TYPES)[number]>('Milk Collection Report');
+  const [fromDate, setFromDate] = useState(YESTERDAY);
+  const [toDate, setToDate] = useState(TODAY);
+
+  const reportData = useMemo(() => {
+    switch (selectedReport) {
+      case 'Milk Collection Report':
+      case 'FAT & SNF Quality Report':
+      case 'Morning / Evening Shift Report':
+        return {
+          headers: ['Receipt', 'Date', 'Shift', 'Farmer', 'Type', 'Qty (L)', 'FAT %', 'SNF %', 'Rate/L', 'Total ₹'],
+          rows: collections.map((c) => [c.receiptNo, c.date, c.shift, c.farmerName, c.milkType, c.quantityL, c.fat, c.snf, c.ratePerL, c.totalAmount]),
+        };
+      case 'Farmer-wise Collection Report':
+        return {
+          headers: ['Farmer Code', 'Name', 'Village', 'Category', 'Total Supplied (L)', 'Pending Payout (₹)'],
+          rows: farmers.map((f) => [f.code, f.name, f.village, f.category, f.totalSuppliedL, f.pendingBalance]),
+        };
+      case 'Milk Purchases Report':
+        return {
+          headers: ['Invoice', 'Date', 'Supplier', 'Milk Type', 'Qty (L)', 'Total ₹', 'Paid ₹', 'Status'],
+          rows: purchases.map((p) => [p.invoiceNo, p.date, p.supplierName, p.milkType, p.quantityL, p.totalAmount, p.paidAmount, p.paymentStatus]),
+        };
+      case 'Milk & POS Sales Report':
+      case 'GST Tax Summary Report':
+        return {
+          headers: ['Invoice No', 'Date/Time', 'Customer', 'Subtotal ₹', 'Discount ₹', 'GST ₹', 'Grand Total ₹', 'Mode'],
+          rows: posInvoices.map((i) => [i.invoiceNo, i.dateTime, i.customerName, i.subtotal, i.discount, i.gstAmount, i.grandTotal, i.paymentMode]),
+        };
+      case 'Customer-wise Sales & Dues':
+        return {
+          headers: ['Code', 'Customer', 'Route', 'Category', 'Daily Qty (L)', 'Pending Dues (₹)'],
+          rows: customers.map((c) => [c.code, c.name, c.route, c.category, c.dailyQtyL, c.pendingDues]),
+        };
+      case 'Delivery Performance Report':
+        return {
+          headers: ['Date', 'Shift', 'Route', 'Executive', 'Customer', 'Scheduled L', 'Delivered L', 'Status'],
+          rows: deliveries.map((d) => [d.date, d.shift, d.route, d.deliveryPerson, d.customerName, d.scheduledQtyL, d.deliveredQtyL, d.status]),
+        };
+      case 'Milk Processing Yield Report':
+        return {
+          headers: ['Batch', 'Date', 'Raw Milk', 'Input L', 'Product', 'Yield %', 'Output Qty', 'Loss L', 'Cost ₹'],
+          rows: processingBatches.map((b) => [b.batchNo, b.date, b.rawMilkType, b.inputMilkL, b.targetProduct, b.expectedYieldPct, b.outputQty, b.processingLossL, b.processingCost]),
+        };
+      case 'Product & Milk Stock Report':
+        return {
+          headers: ['SKU', 'Product', 'Category', 'Batch', 'Expiry', 'Stock', 'Cost ₹', 'Selling ₹'],
+          rows: products.map((p) => [p.sku, p.name, p.category, p.batchNo, p.expiryDate, p.stockQty, p.purchasePrice, p.sellingPrice]),
+        };
+      case 'Payment & Cashbook Report':
+        return {
+          headers: ['Voucher', 'Date', 'Party Type', 'Party', 'Direction', 'Mode', 'Amount ₹'],
+          rows: payments.map((p) => [p.voucherNo, p.date, p.partyType, p.partyName, p.direction, p.mode, p.amount]),
+        };
+      case 'Expenses Breakdown Report':
+        return {
+          headers: ['Receipt', 'Date', 'Category', 'Description', 'Mode', 'Amount ₹'],
+          rows: expenses.map((e) => [e.receiptNo, e.date, e.category, e.title, e.mode, e.amount]),
+        };
+      case 'Employee Payroll & Attendance':
+        return {
+          headers: ['Code', 'Name', 'Role', 'Desk / Route', 'Monthly Salary ₹', 'Attendance'],
+          rows: employees.map((e) => [e.empCode, e.name, e.role, e.assignedRouteOrDesk, e.salaryMonthly, e.attendanceToday]),
+        };
+      default: {
+        const sales = posInvoices.reduce((s, i) => s + i.grandTotal, 0) + deliveries.reduce((s, d) => s + d.amount, 0);
+        const procCost = collections.reduce((s, c) => s + c.totalAmount, 0);
+        const expCost = expenses.reduce((s, e) => s + e.amount, 0);
+        return {
+          headers: ['Line Item', 'Period', 'Amount (INR)'],
+          rows: [
+            ['Gross Sales (POS + Delivery)', `${fromDate} to ${toDate}`, formatINR(sales)],
+            ['Milk Procurement Cost', `${fromDate} to ${toDate}`, formatINR(procCost)],
+            ['Operating Expenses', `${fromDate} to ${toDate}`, formatINR(expCost)],
+            ['Estimated Net Margin', `${fromDate} to ${toDate}`, formatINR(sales - expCost)],
+          ],
+        };
+      }
+    }
+  }, [selectedReport, collections, farmers, purchases, posInvoices, customers, deliveries, processingBatches, products, payments, expenses, employees, fromDate, toDate]);
+
+  return (
+    <div className="space-y-5">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3.5 dark:border-slate-800">
+        <h1 className="text-xl font-bold text-slate-900 dark:text-white">Reports & Analytics</h1>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() =>
+              exportToExcel(
+                selectedReport.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+                selectedReport,
+                reportData.headers,
+                reportData.rows
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Export Excel
+          </button>
+          <button
+            onClick={() =>
+              exportToPdf(selectedReport, reportData.headers, reportData.rows)
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-4 py-2 text-xs font-semibold text-white hover:bg-green-800"
+          >
+            <FileText className="h-4 w-4" />
+            Export PDF
+          </button>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Report Selector List */}
+        <Card title="Report Directory" className="no-print lg:col-span-4 xl:col-span-3">
+          <div className="space-y-1 max-h-[520px] overflow-y-auto pr-1">
+            {REPORT_TYPES.map((rep) => (
+              <button
+                key={rep}
+                onClick={() => setSelectedReport(rep)}
+                className={`w-full rounded-xl px-3 py-2 text-left text-xs font-medium transition-all ${
+                  selectedReport === rep
+                    ? 'bg-green-700 font-semibold text-white'
+                    : 'text-slate-600 hover:bg-green-50 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {rep}
+              </button>
+            ))}
+          </div>
+        </Card>
+
+        {/* Report Viewer */}
+        <Card
+          title={selectedReport}
+          subtitle={`Date range: ${fromDate} to ${toDate}`}
+          className="lg:col-span-8 xl:col-span-9"
+          action={
+            <div className="no-print flex items-center gap-1.5 text-xs">
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="rounded-lg border border-slate-200 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
+              />
+              <span>to</span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="rounded-lg border border-slate-200 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
+              />
+            </div>
+          }
+        >
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-green-700 uppercase text-white dark:bg-emerald-800 dark:text-white">
+                <tr>
+                  {reportData.headers.map((h) => (
+                    <th key={h} className="px-3.5 py-2.5 font-semibold">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {reportData.rows.map((row, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    {row.map((cell, ci) => (
+                      <td key={ci} className="px-3.5 py-2.5 text-slate-700 dark:text-slate-200">
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};
