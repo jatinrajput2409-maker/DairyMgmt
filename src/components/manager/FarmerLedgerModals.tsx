@@ -44,6 +44,9 @@ const AddFarmerPurchaseForm: React.FC<{
 }> = ({ onClose, farmers, initialFarmerId }) => {
   const {
     products,
+    masterUnits,
+    centralSettings,
+    getEffectivePriceForProduct,
     farmerLedgerEntries,
     farmerPurchases,
     recordFarmerPurchase,
@@ -58,7 +61,7 @@ const AddFarmerPurchaseForm: React.FC<{
 
   const inventoryFeedProducts = useMemo(() => {
     const branchId = selectedFarmer?.branchId;
-    const feedItems = products.filter((p) => isFeedOrFarmerProduct(p));
+    const feedItems = products.filter((p) => p.status !== 'Inactive' && isFeedOrFarmerProduct(p));
     const branchFirst = feedItems.filter((p) => !branchId || p.branchId === branchId);
     const others = feedItems.filter((p) => branchId && p.branchId !== branchId);
     return [...branchFirst, ...others];
@@ -76,24 +79,30 @@ const AddFarmerPurchaseForm: React.FC<{
   const [unit, setUnit] = useState<FarmerPurchaseUnit>(() =>
     firstProduct ? mapProductUnitToPurchaseUnit(firstProduct.unit) : 'Bag'
   );
-  const [unitPrice, setUnitPrice] = useState<string>(
-    firstProduct ? String(firstProduct.sellingPrice) : ''
-  );
   const [purchaseDate, setPurchaseDate] = useState(TODAY);
+  const [unitPrice, setUnitPrice] = useState<string>(() =>
+    firstProduct ? String(getEffectivePriceForProduct(firstProduct.id, TODAY)) : ''
+  );
   const [paymentType, setPaymentType] = useState<FarmerPurchasePaymentType>(
-    'Deduct From Farmer Milk Balance'
+    centralSettings.khata.defaultPurchasePaymentType
   );
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const applyInventoryProduct = (prod: DairyProduct | undefined) => {
+  const applyInventoryProduct = (prod: DairyProduct | undefined, targetDate = purchaseDate) => {
     if (!prod) return;
     setSelectedProductId(prod.id);
     setProductName(prod.name);
     setUnit(mapProductUnitToPurchaseUnit(prod.unit));
-    setUnitPrice(String(prod.sellingPrice));
+    setUnitPrice(String(getEffectivePriceForProduct(prod.id, targetDate)));
     setCategory(inferCategoryFromProduct(prod));
   };
+
+  const unitOptions = useMemo(() => {
+    const activeNames = masterUnits.filter((u) => u.active).map((u) => u.name);
+    const merged = Array.from(new Set([...FARMER_PURCHASE_UNITS, ...activeNames]));
+    return merged;
+  }, [masterUnits]);
 
   const selectedProduct = useMemo(
     () => products.find((p) => p.id === selectedProductId),
@@ -195,20 +204,21 @@ const AddFarmerPurchaseForm: React.FC<{
             >
               From Inventory ({inventoryFeedProducts.length})
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setUseInventoryItem(false);
-                setSelectedProductId('');
-                setProductName('');
-                setCategory('Custom Products');
-              }}
-              className={`rounded-lg px-3 py-1 font-semibold ${
-                !useInventoryItem ? 'bg-green-700 text-white' : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              Custom Product
-            </button>
+              <button
+                type="button"
+                disabled={!centralSettings.inventory.allowCustomProductsInFarmerPurchase}
+                onClick={() => {
+                  setUseInventoryItem(false);
+                  setSelectedProductId('');
+                  setProductName('');
+                  setCategory('Custom Products');
+                }}
+                className={`rounded-lg px-3 py-1 font-semibold disabled:opacity-40 ${
+                  !useInventoryItem ? 'bg-green-700 text-white' : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                Custom Product
+              </button>
           </div>
         </div>
 
@@ -245,7 +255,7 @@ const AddFarmerPurchaseForm: React.FC<{
               >
                 {inventoryFeedProducts.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} — ₹{p.sellingPrice}/{p.unit} (Stock: {p.stockQty})
+                    {p.name} — ₹{getEffectivePriceForProduct(p.id, purchaseDate)}/{p.unit} (Stock: {p.stockQty})
                   </option>
                 ))}
               </select>
@@ -304,7 +314,7 @@ const AddFarmerPurchaseForm: React.FC<{
             onChange={(e) => setUnit(e.target.value as FarmerPurchaseUnit)}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
           >
-            {FARMER_PURCHASE_UNITS.map((u) => (
+            {unitOptions.map((u) => (
               <option key={u} value={u}>
                 {u}
               </option>
@@ -333,7 +343,13 @@ const AddFarmerPurchaseForm: React.FC<{
             type="date"
             required
             value={purchaseDate}
-            onChange={(e) => setPurchaseDate(e.target.value)}
+            onChange={(e) => {
+              const nextDate = e.target.value;
+              setPurchaseDate(nextDate);
+              if (useInventoryItem && selectedProduct) {
+                setUnitPrice(String(getEffectivePriceForProduct(selectedProduct.id, nextDate)));
+              }
+            }}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
           />
         </div>

@@ -2,8 +2,12 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import type {
   AppNotification,
   AuditLog,
+  BackupSnapshotRecord,
   Branch,
   BusinessProfile,
+  CentralRoleName,
+  CentralRolePermissionMatrix,
+  CentralSystemSettings,
   Customer,
   DairyProduct,
   DeliveryRecord,
@@ -22,24 +26,31 @@ import type {
   FarmerPurchaseUnit,
   Language,
   MainModuleId,
+  MasterProductCategory,
+  MasterUnit,
   MilkCollection,
   MilkPurchase,
   MilkRateConfig,
   NavPage,
+  PaymentMethodConfig,
   PaymentTransaction,
   PosInvoice,
+  PriceVersionRecord,
   ProcessingBatch,
   RateHistoryItem,
   SavedRateSheet,
   StockMovement,
   SubscriptionPlanConfig,
+  Supplier,
   TenantBusiness,
   UserRoleView,
 } from '../types/erp';
 import {
   INITIAL_AUDIT_LOGS,
+  INITIAL_BACKUP_HISTORY,
   INITIAL_BRANCHES,
   INITIAL_BUSINESS,
+  INITIAL_CENTRAL_SETTINGS,
   INITIAL_COLLECTIONS,
   INITIAL_CUSTOMERS,
   INITIAL_DELIVERIES,
@@ -52,16 +63,21 @@ import {
   INITIAL_FARMER_PURCHASES,
   INITIAL_NOTIFICATIONS,
   INITIAL_PAYMENTS,
+  INITIAL_PAYMENT_METHODS,
   INITIAL_PLANS,
   INITIAL_POS_INVOICES,
+  INITIAL_PRICE_VERSIONS,
   INITIAL_PROCESSING_BATCHES,
   INITIAL_PRODUCTS,
+  INITIAL_PRODUCT_CATEGORIES,
   INITIAL_PURCHASES,
   INITIAL_RATE_CONFIGS,
   INITIAL_RATE_HISTORY,
   INITIAL_SAVED_RATE_SHEETS,
   INITIAL_STOCK_MOVEMENTS,
+  INITIAL_SUPPLIERS,
   INITIAL_TENANTS,
+  INITIAL_UNITS,
   TODAY,
 } from '../data/mockData';
 import {
@@ -72,6 +88,16 @@ import {
   isDuplicatePaymentReference,
   roundCurrency,
 } from '../utils/farmerLedger';
+import {
+  DEFAULT_CENTRAL_ROLE_MATRICES,
+  getEffectiveMilkRateConfig,
+  getEffectiveProductPrice,
+  hasFarmerHistoricalTransactions,
+  hasProductHistoricalTransactions,
+  hasSupplierHistoricalTransactions,
+  mapRoleViewToCentralRole,
+  parseAndValidateBackupPayload,
+} from '../utils/centralSettings';
 
 const LEDGER_STORAGE_KEY = 'smart_dairy_erp_farmer_ledger_v1';
 
@@ -86,6 +112,21 @@ interface PersistedLedgerSnapshot {
   products?: DairyProduct[];
   stockMovements?: StockMovement[];
   auditLogs?: AuditLog[];
+  purchases?: MilkPurchase[];
+  posInvoices?: PosInvoice[];
+  rateConfigs?: MilkRateConfig[];
+  rateHistory?: RateHistoryItem[];
+  savedRateSheets?: SavedRateSheet[];
+  productCategories?: MasterProductCategory[];
+  masterUnits?: MasterUnit[];
+  suppliers?: Supplier[];
+  paymentMethods?: PaymentMethodConfig[];
+  priceVersions?: PriceVersionRecord[];
+  centralSettings?: CentralSystemSettings;
+  centralRoleMatrices?: Record<CentralRoleName, CentralRolePermissionMatrix>;
+  backupHistory?: BackupSnapshotRecord[];
+  business?: BusinessProfile;
+  branches?: Branch[];
 }
 
 const loadLedgerSnapshot = (): PersistedLedgerSnapshot | null => {
@@ -312,6 +353,53 @@ interface DairyContextValue {
   recordFarmerDeduction: (input: RecordFarmerDeductionInput) => LedgerActionResult<{ deduction: FarmerDeduction; ledgerEntry: FarmerLedgerEntry }>;
   reverseFarmerLedgerEntry: (entryId: string, reason: string) => LedgerActionResult;
   resetLedgerDemoData: () => void;
+
+  // Central Settings & Master Control Center
+  productCategories: MasterProductCategory[];
+  addProductCategory: (c: Omit<MasterProductCategory, 'id' | 'createdAt'>) => LedgerActionResult;
+  updateProductCategory: (id: string, patch: Partial<MasterProductCategory>) => LedgerActionResult;
+  masterUnits: MasterUnit[];
+  addMasterUnit: (u: Omit<MasterUnit, 'id' | 'createdAt'>) => LedgerActionResult;
+  updateMasterUnit: (id: string, patch: Partial<MasterUnit>) => LedgerActionResult;
+  suppliers: Supplier[];
+  addSupplier: (s: Omit<Supplier, 'id' | 'code' | 'createdAt' | 'updatedAt'>) => LedgerActionResult;
+  updateSupplier: (id: string, patch: Partial<Supplier>) => LedgerActionResult;
+  archiveSupplier: (id: string) => LedgerActionResult;
+  paymentMethods: PaymentMethodConfig[];
+  addPaymentMethod: (pm: Omit<PaymentMethodConfig, 'id'>) => LedgerActionResult;
+  updatePaymentMethod: (id: string, patch: Partial<PaymentMethodConfig>) => LedgerActionResult;
+  priceVersions: PriceVersionRecord[];
+  scheduleProductPriceVersion: (input: {
+    productId: string;
+    newPrice: number;
+    effectiveDate: string;
+    reason: string;
+  }) => LedgerActionResult;
+  scheduleMilkRateVersion: (input: {
+    milkType: 'Cow' | 'Buffalo';
+    newBaseRate: number;
+    effectiveDate: string;
+    reason: string;
+    configPatch?: Partial<MilkRateConfig>;
+  }) => LedgerActionResult;
+  getEffectivePriceForProduct: (productId: string, targetDate?: string) => number;
+  centralSettings: CentralSystemSettings;
+  updateCentralSettings: (patch: {
+    khata?: Partial<CentralSystemSettings['khata']>;
+    inventory?: Partial<CentralSystemSettings['inventory']>;
+    invoice?: Partial<CentralSystemSettings['invoice']>;
+    tax?: Partial<CentralSystemSettings['tax']>;
+    backup?: Partial<CentralSystemSettings['backup']>;
+  }) => LedgerActionResult;
+  centralRoleMatrices: Record<CentralRoleName, CentralRolePermissionMatrix>;
+  activeCentralRole: CentralRoleName;
+  effectiveCentralPermissions: CentralRolePermissionMatrix;
+  viewerReadOnlyMode: boolean;
+  setViewerReadOnlyMode: (v: boolean) => void;
+  updateCentralRoleMatrix: (role: CentralRoleName, patch: Partial<CentralRolePermissionMatrix>) => LedgerActionResult;
+  backupHistory: BackupSnapshotRecord[];
+  createBackupSnapshot: (trigger?: 'Manual' | 'Automatic' | 'Pre-Restore Safety', note?: string) => BackupSnapshotRecord;
+  restoreFromBackupSnapshot: (backupIdOrJson: string) => LedgerActionResult;
 }
 
 const DairyContext = createContext<DairyContextValue | null>(null);
@@ -334,6 +422,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     milk_rate_sheet: 'sheet',
     manager_collection: 'collect',
     farmer_history: 'history',
+    manager_settings: 'products',
     procurement: 'collection',
     sales: 'pos',
     inventory_plant: 'inventory',
@@ -417,13 +506,17 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const [initialSnapshot] = useState<PersistedLedgerSnapshot | null>(() => loadLedgerSnapshot());
-  const [business, setBusiness] = useState<BusinessProfile>(INITIAL_BUSINESS);
-  const [branches, setBranches] = useState<Branch[]>(INITIAL_BRANCHES);
+  const [business, setBusiness] = useState<BusinessProfile>(() => initialSnapshot?.business ?? INITIAL_BUSINESS);
+  const [branches, setBranches] = useState<Branch[]>(() => initialSnapshot?.branches ?? INITIAL_BRANCHES);
   const [farmers, setFarmers] = useState<Farmer[]>(() => initialSnapshot?.farmers ?? INITIAL_FARMERS);
-  const [rateConfigs, setRateConfigs] = useState<MilkRateConfig[]>(INITIAL_RATE_CONFIGS);
-  const [rateHistory, setRateHistory] = useState<RateHistoryItem[]>(INITIAL_RATE_HISTORY);
+  const [rateConfigs, setRateConfigs] = useState<MilkRateConfig[]>(
+    () => initialSnapshot?.rateConfigs ?? INITIAL_RATE_CONFIGS
+  );
+  const [rateHistory, setRateHistory] = useState<RateHistoryItem[]>(
+    () => initialSnapshot?.rateHistory ?? INITIAL_RATE_HISTORY
+  );
   const [collections, setCollections] = useState<MilkCollection[]>(() => initialSnapshot?.collections ?? INITIAL_COLLECTIONS);
-  const [purchases, setPurchases] = useState<MilkPurchase[]>(INITIAL_PURCHASES);
+  const [purchases, setPurchases] = useState<MilkPurchase[]>(() => initialSnapshot?.purchases ?? INITIAL_PURCHASES);
   const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>(INITIAL_DELIVERIES);
   const [products, setProducts] = useState<DairyProduct[]>(() => initialSnapshot?.products ?? INITIAL_PRODUCTS);
@@ -431,7 +524,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     () => initialSnapshot?.stockMovements ?? INITIAL_STOCK_MOVEMENTS
   );
   const [processingBatches, setProcessingBatches] = useState<ProcessingBatch[]>(INITIAL_PROCESSING_BATCHES);
-  const [posInvoices, setPosInvoices] = useState<PosInvoice[]>(INITIAL_POS_INVOICES);
+  const [posInvoices, setPosInvoices] = useState<PosInvoice[]>(() => initialSnapshot?.posInvoices ?? INITIAL_POS_INVOICES);
   const [payments, setPayments] = useState<PaymentTransaction[]>(() => initialSnapshot?.payments ?? INITIAL_PAYMENTS);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>(INITIAL_EXPENSES);
   const [employees, setEmployees] = useState<Employee[]>(INITIAL_EMPLOYEES);
@@ -440,7 +533,9 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => initialSnapshot?.auditLogs ?? INITIAL_AUDIT_LOGS);
   const [notifications, setNotifications] = useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
   const [rateSheetOverrides, setRateSheetOverrides] = useState<Record<string, number>>({});
-  const [savedRateSheets, setSavedRateSheets] = useState<SavedRateSheet[]>(INITIAL_SAVED_RATE_SHEETS);
+  const [savedRateSheets, setSavedRateSheets] = useState<SavedRateSheet[]>(
+    () => initialSnapshot?.savedRateSheets ?? INITIAL_SAVED_RATE_SHEETS
+  );
   const [farmerPurchases, setFarmerPurchases] = useState<FarmerPurchase[]>(
     () => initialSnapshot?.farmerPurchases ?? INITIAL_FARMER_PURCHASES
   );
@@ -453,13 +548,119 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [farmerLedgerEntries, setFarmerLedgerEntries] = useState<FarmerLedgerEntry[]>(
     () => initialSnapshot?.farmerLedgerEntries ?? INITIAL_FARMER_LEDGER_ENTRIES
   );
+  const [productCategories, setProductCategories] = useState<MasterProductCategory[]>(
+    () => initialSnapshot?.productCategories ?? INITIAL_PRODUCT_CATEGORIES
+  );
+  const [masterUnits, setMasterUnits] = useState<MasterUnit[]>(
+    () => initialSnapshot?.masterUnits ?? INITIAL_UNITS
+  );
+  const [suppliers, setSuppliers] = useState<Supplier[]>(
+    () => initialSnapshot?.suppliers ?? INITIAL_SUPPLIERS
+  );
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>(
+    () => initialSnapshot?.paymentMethods ?? INITIAL_PAYMENT_METHODS
+  );
+  const [priceVersions, setPriceVersions] = useState<PriceVersionRecord[]>(
+    () => initialSnapshot?.priceVersions ?? INITIAL_PRICE_VERSIONS
+  );
+  const [centralSettings, setCentralSettings] = useState<CentralSystemSettings>(
+    () => initialSnapshot?.centralSettings ?? INITIAL_CENTRAL_SETTINGS
+  );
+  const [centralRoleMatrices, setCentralRoleMatrices] = useState<
+    Record<CentralRoleName, CentralRolePermissionMatrix>
+  >(() => initialSnapshot?.centralRoleMatrices ?? DEFAULT_CENTRAL_ROLE_MATRICES);
+  const [viewerReadOnlyMode, setViewerReadOnlyMode] = useState<boolean>(false);
+  const [backupHistory, setBackupHistory] = useState<BackupSnapshotRecord[]>(() => {
+    if (initialSnapshot?.backupHistory && initialSnapshot.backupHistory.length > 0) {
+      return initialSnapshot.backupHistory;
+    }
+    if (!INITIAL_CENTRAL_SETTINGS.backup.autoBackupEnabled) {
+      return INITIAL_BACKUP_HISTORY;
+    }
+    const seedPayload = {
+      exportedAt: new Date().toISOString(),
+      schemaVersion: 'central-settings-v1',
+      business: INITIAL_BUSINESS,
+      branches: INITIAL_BRANCHES,
+      farmers: INITIAL_FARMERS,
+      products: INITIAL_PRODUCTS,
+      productCategories: INITIAL_PRODUCT_CATEGORIES,
+      masterUnits: INITIAL_UNITS,
+      suppliers: INITIAL_SUPPLIERS,
+      paymentMethods: INITIAL_PAYMENT_METHODS,
+      priceVersions: INITIAL_PRICE_VERSIONS,
+      centralSettings: INITIAL_CENTRAL_SETTINGS,
+      centralRoleMatrices: DEFAULT_CENTRAL_ROLE_MATRICES,
+      rateConfigs: INITIAL_RATE_CONFIGS,
+      rateHistory: INITIAL_RATE_HISTORY,
+      savedRateSheets: INITIAL_SAVED_RATE_SHEETS,
+      collections: INITIAL_COLLECTIONS,
+      purchases: INITIAL_PURCHASES,
+      posInvoices: INITIAL_POS_INVOICES,
+      payments: INITIAL_PAYMENTS,
+      stockMovements: INITIAL_STOCK_MOVEMENTS,
+      farmerPurchases: INITIAL_FARMER_PURCHASES,
+      farmerPayments: INITIAL_FARMER_PAYMENTS,
+      farmerDeductions: INITIAL_FARMER_DEDUCTIONS,
+      farmerLedgerEntries: INITIAL_FARMER_LEDGER_ENTRIES,
+      auditLogs: INITIAL_AUDIT_LOGS,
+    };
+    return [
+      {
+        id: 'bkp-seed-auto',
+        backupNo: 'BKP-101',
+        createdAt: `${TODAY} 06:00`,
+        createdBy: 'Auto Scheduler',
+        trigger: 'Automatic',
+        note: 'Initial scheduled daily backup',
+        recordCounts: {
+          farmers: INITIAL_FARMERS.length,
+          products: INITIAL_PRODUCTS.length,
+          collections: INITIAL_COLLECTIONS.length,
+          ledgerEntries: INITIAL_FARMER_LEDGER_ENTRIES.length,
+          purchases: INITIAL_FARMER_PURCHASES.length,
+          payments: INITIAL_FARMER_PAYMENTS.length,
+          suppliers: INITIAL_SUPPLIERS.length,
+        },
+        payloadJson: JSON.stringify(seedPayload),
+      },
+    ];
+  });
   const [managerLedgerPermissions, setManagerLedgerPermissions] = useState<Partial<FarmerLedgerPermissionSet>>({});
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const effectiveLedgerPermissions = useMemo(
-    () => getEffectivePermissions(roleView, managerLedgerPermissions),
-    [roleView, managerLedgerPermissions]
+  const activeCentralRole = useMemo(
+    () => mapRoleViewToCentralRole(roleView, viewerReadOnlyMode),
+    [roleView, viewerReadOnlyMode]
   );
+
+  const effectiveCentralPermissions = useMemo(
+    () => centralRoleMatrices[activeCentralRole] || DEFAULT_CENTRAL_ROLE_MATRICES.Manager,
+    [centralRoleMatrices, activeCentralRole]
+  );
+
+  const effectiveLedgerPermissions = useMemo(() => {
+    const base = getEffectivePermissions(roleView, managerLedgerPermissions);
+    if (effectiveCentralPermissions.readOnly) {
+      return {
+        canViewLedger: true,
+        canAddPurchase: false,
+        canRecordPayment: false,
+        canAddDeduction: false,
+        canReverseTransaction: false,
+        canExportReports: effectiveCentralPermissions.canExportReports,
+      };
+    }
+    return {
+      canViewLedger: true,
+      canAddPurchase: base.canAddPurchase && effectiveCentralPermissions.canManageKhataAndPayments,
+      canRecordPayment: base.canRecordPayment && effectiveCentralPermissions.canManageKhataAndPayments,
+      canAddDeduction: base.canAddDeduction && effectiveCentralPermissions.canManageKhataAndPayments,
+      canReverseTransaction:
+        base.canReverseTransaction && effectiveCentralPermissions.canReverseTransactions,
+      canExportReports: base.canExportReports && effectiveCentralPermissions.canExportReports,
+    };
+  }, [roleView, managerLedgerPermissions, effectiveCentralPermissions]);
 
   useEffect(() => {
     try {
@@ -474,6 +675,21 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         products,
         stockMovements,
         auditLogs,
+        purchases,
+        posInvoices,
+        rateConfigs,
+        rateHistory,
+        savedRateSheets,
+        productCategories,
+        masterUnits,
+        suppliers,
+        paymentMethods,
+        priceVersions,
+        centralSettings,
+        centralRoleMatrices,
+        backupHistory,
+        business,
+        branches,
       };
       window.localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(snapshot));
     } catch {
@@ -490,6 +706,21 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     products,
     stockMovements,
     auditLogs,
+    purchases,
+    posInvoices,
+    rateConfigs,
+    rateHistory,
+    savedRateSheets,
+    productCategories,
+    masterUnits,
+    suppliers,
+    paymentMethods,
+    priceVersions,
+    centralSettings,
+    centralRoleMatrices,
+    backupHistory,
+    business,
+    branches,
   ]);
 
   useEffect(() => {
@@ -574,7 +805,8 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     qtyL: number,
     farmer?: Farmer
   ) => {
-    const cfg = rateConfigs.find((r) => r.milkType === milkType) || rateConfigs[0];
+    const baseCfg = rateConfigs.find((r) => r.milkType === milkType) || rateConfigs[0];
+    const cfg = getEffectiveMilkRateConfig(baseCfg, priceVersions, TODAY);
     let grade: 'A+' | 'A' | 'B' | 'Rejected' = 'A';
     if (fat < cfg.minFat - 0.5 || snf < cfg.minSnf - 0.5) grade = 'Rejected';
     else if (fat >= cfg.minFat + 0.8 && snf >= cfg.minSnf + 0.4) grade = 'A+';
@@ -733,13 +965,30 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateFarmer = (id: string, patch: Partial<Farmer>) => {
     setFarmers((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
-    notify('Farmer Updated', 'Farmer record updated successfully.');
+    logAudit('Farmers', 'Updated Farmer Master', `Farmer ${id}: updated ${Object.keys(patch).join(', ')}`);
+    notify('Farmer Updated', 'Farmer record updated successfully (historical entries preserved).');
   };
 
   const deleteFarmer = (id: string) => {
     const target = farmers.find((f) => f.id === id);
+    if (!target) return;
+    if (hasFarmerHistoricalTransactions(id, collections, farmerLedgerEntries, farmerPurchases)) {
+      setFarmers((prev) => prev.map((f) => (f.id === id ? { ...f, active: false } : f)));
+      logAudit(
+        'Farmers',
+        'Archived Farmer (Protected)',
+        `${target.name} (${target.code}) has historical records — deactivated instead of deleting.`
+      );
+      notify(
+        'Farmer Archived (Safe Mode)',
+        `${target.name} has historical milk/khata transactions and was deactivated to protect accounting records.`,
+        'warning'
+      );
+      return;
+    }
     setFarmers((prev) => prev.filter((f) => f.id !== id));
-    if (target) notify('Farmer Removed', `${target.name} removed from directory.`, 'info');
+    logAudit('Farmers', 'Removed Farmer', `${target.name} (${target.code})`);
+    notify('Farmer Removed', `${target.name} removed from directory.`, 'info');
   };
 
   const addCollection = (input: {
@@ -1114,15 +1363,35 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       prev.map((p) => {
         if (p.id !== id) return p;
         const updated = { ...p, ...patch };
-        updated.status = updated.stockQty <= updated.minStockAlert ? 'Low Stock' : 'Active';
+        if (patch.status !== 'Inactive') {
+          updated.status = updated.stockQty <= updated.minStockAlert ? 'Low Stock' : 'Active';
+        }
         return updated;
       })
     );
-    notify('Product Updated', 'Product details & stock thresholds updated.');
+    logAudit('Inventory', 'Updated Product Master', `Product ${id}: updated ${Object.keys(patch).join(', ')}`);
+    notify('Product Updated', 'Product details updated (historical invoices & khata unchanged).');
   };
 
   const deleteProduct = (id: string) => {
+    const target = products.find((p) => p.id === id);
+    if (!target) return;
+    if (hasProductHistoricalTransactions(id, farmerPurchases, posInvoices)) {
+      setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, status: 'Inactive' } : p)));
+      logAudit(
+        'Inventory',
+        'Archived Product (Protected)',
+        `${target.name} (${target.sku}) has past sales/purchases — deactivated instead of deleting.`
+      );
+      notify(
+        'Product Archived (Safe Mode)',
+        `${target.name} has historical transactions and was marked Inactive to preserve past records.`,
+        'warning'
+      );
+      return;
+    }
     setProducts((prev) => prev.filter((p) => p.id !== id));
+    logAudit('Inventory', 'Deleted Product', `${target.name} (${target.sku})`);
     notify('Product Deleted', 'Removed from product catalog.', 'info');
   };
 
@@ -1216,7 +1485,8 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const createPosInvoice = (inv: Omit<PosInvoice, 'id' | 'invoiceNo' | 'dateTime'>) => {
-    const invoiceNo = `INV-${4404 + posInvoices.length}`;
+    const prefix = centralSettings.invoice.invoicePrefix || 'INV-';
+    const invoiceNo = `${prefix}${4404 + posInvoices.length}`;
     const dateTime = `${TODAY} ${new Date().toTimeString().slice(0, 5)}`;
     const newInv: PosInvoice = { ...inv, id: `inv-${Date.now()}`, invoiceNo, dateTime };
 
@@ -1293,7 +1563,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const farmer = farmers.find((f) => f.id === p.partyId);
       const nowTime = new Date().toTimeString().slice(0, 5);
       const prevBal = computeFarmerSignedBalance(p.partyId, farmerLedgerEntries, farmerPurchases);
-      const receiptNo = `PAY-${5001 + farmerPayments.length}`;
+      const receiptNo = `${centralSettings.invoice.receiptPrefix || 'PAY-'}${5001 + farmerPayments.length}`;
       const fPayId = `fpay-${Date.now()}`;
       const method: FarmerPaymentMethod =
         p.mode === 'Cash' ? 'Cash' : p.mode === 'UPI' ? 'UPI' : 'Bank Transfer';
@@ -1394,7 +1664,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     const linkedProduct = input.productId ? products.find((p) => p.id === input.productId) : undefined;
-    if (linkedProduct && linkedProduct.stockQty < qty) {
+    if (centralSettings.inventory.blockSaleWhenOutOfStock && linkedProduct && linkedProduct.stockQty < qty) {
       notify(
         'Insufficient Stock',
         `Only ${linkedProduct.stockQty} ${linkedProduct.unit} available for ${linkedProduct.name}.`,
@@ -1646,6 +1916,15 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { ok: false, error: 'Duplicate submission' };
     }
 
+    if (centralSettings.khata.requireRefForUpiBank && input.method !== 'Cash' && !input.reference.trim()) {
+      notify(
+        'Transaction Reference Required',
+        `Central Khata Settings require a UTR/UPI reference for ${input.method} payments.`,
+        'error'
+      );
+      return { ok: false, error: 'Reference required by Khata settings' };
+    }
+
     const cleanRef = input.reference.trim() || `${input.method.toUpperCase().replace(/\s+/g, '')}-${Date.now().toString().slice(-6)}`;
     if (input.reference.trim() && isDuplicatePaymentReference(farmerPayments, cleanRef, farmer.id)) {
       notify(
@@ -1659,7 +1938,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nowTime = new Date().toTimeString().slice(0, 5);
     const prevSigned = computeFarmerSignedBalance(farmer.id, farmerLedgerEntries, farmerPurchases);
     const remainingSigned = roundCurrency(prevSigned.rawBalance - amount);
-    const receiptNo = `PAY-${5001 + farmerPayments.length}`;
+    const receiptNo = `${centralSettings.invoice.receiptPrefix || 'PAY-'}${5001 + farmerPayments.length}`;
     const voucherNo = `VCH-${705 + payments.length}`;
     const paymentId = `fpay-${Date.now()}`;
     const actor = getActorName();
@@ -2003,7 +2282,440 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setFarmerPayments(INITIAL_FARMER_PAYMENTS);
     setFarmerDeductions(INITIAL_FARMER_DEDUCTIONS);
     setFarmerLedgerEntries(INITIAL_FARMER_LEDGER_ENTRIES);
-    notify('Demo Data Restored', 'Farmer financial ledger reset to clean initial sample records.', 'info');
+    setProductCategories(INITIAL_PRODUCT_CATEGORIES);
+    setMasterUnits(INITIAL_UNITS);
+    setSuppliers(INITIAL_SUPPLIERS);
+    setPaymentMethods(INITIAL_PAYMENT_METHODS);
+    setPriceVersions(INITIAL_PRICE_VERSIONS);
+    setCentralSettings(INITIAL_CENTRAL_SETTINGS);
+    setCentralRoleMatrices(DEFAULT_CENTRAL_ROLE_MATRICES);
+    setBackupHistory(INITIAL_BACKUP_HISTORY);
+    notify('Demo Data Restored', 'Farmer financial ledger & settings reset to initial sample records.', 'info');
+  };
+
+  // --- Central Settings & Master Data Synchronization Actions ---
+
+  const guardSettingsPermission = (allowed: boolean, label: string): boolean => {
+    if (!allowed || effectiveCentralPermissions.readOnly) {
+      notify('Permission Denied', `Your active role (${activeCentralRole}) cannot modify ${label}.`, 'error');
+      return false;
+    }
+    return true;
+  };
+
+  const addProductCategory = (c: Omit<MasterProductCategory, 'id' | 'createdAt'>): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageProductsAndPrices, 'Product Categories')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    if (productCategories.some((x) => x.name.trim().toLowerCase() === c.name.trim().toLowerCase())) {
+      notify('Duplicate Category', `Category "${c.name}" already exists.`, 'error');
+      return { ok: false, error: 'Duplicate category' };
+    }
+    const created: MasterProductCategory = {
+      ...c,
+      id: `cat-${Date.now()}`,
+      createdAt: TODAY,
+    };
+    setProductCategories((prev) => [created, ...prev]);
+    logAudit('Central Settings', 'Added Product Category', `${created.name} (${created.code}) • GST ${created.defaultGstPct}%`);
+    notify('Category Added', `"${created.name}" is now available across all forms.`);
+    return { ok: true };
+  };
+
+  const updateProductCategory = (id: string, patch: Partial<MasterProductCategory>): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageProductsAndPrices, 'Product Categories')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    setProductCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+    logAudit('Central Settings', 'Updated Product Category', `Category ${id}: ${JSON.stringify(patch)}`);
+    notify('Category Updated', 'Product category master synchronized.');
+    return { ok: true };
+  };
+
+  const addMasterUnit = (u: Omit<MasterUnit, 'id' | 'createdAt'>): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageSettings, 'Units')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    if (masterUnits.some((x) => x.name.trim().toLowerCase() === u.name.trim().toLowerCase())) {
+      notify('Duplicate Unit', `Unit "${u.name}" already exists.`, 'error');
+      return { ok: false, error: 'Duplicate unit' };
+    }
+    const created: MasterUnit = { ...u, id: `unit-${Date.now()}`, createdAt: TODAY };
+    setMasterUnits((prev) => [created, ...prev]);
+    logAudit('Central Settings', 'Added Measurement Unit', `${created.name} (${created.shortCode})`);
+    notify('Unit Added', `"${created.name}" is now available in Product & Purchase forms.`);
+    return { ok: true };
+  };
+
+  const updateMasterUnit = (id: string, patch: Partial<MasterUnit>): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageSettings, 'Units')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    setMasterUnits((prev) => prev.map((u) => (u.id === id ? { ...u, ...patch } : u)));
+    logAudit('Central Settings', 'Updated Measurement Unit', `Unit ${id}: ${JSON.stringify(patch)}`);
+    notify('Unit Updated', 'Unit settings synchronized.');
+    return { ok: true };
+  };
+
+  const addSupplier = (s: Omit<Supplier, 'id' | 'code' | 'createdAt' | 'updatedAt'>): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageSuppliers, 'Suppliers')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    if (suppliers.some((x) => x.name.trim().toLowerCase() === s.name.trim().toLowerCase())) {
+      notify('Duplicate Supplier', `Supplier "${s.name}" already exists.`, 'error');
+      return { ok: false, error: 'Duplicate supplier' };
+    }
+    const code = `SUP-${101 + suppliers.length}`;
+    const created: Supplier = {
+      ...s,
+      id: `sup-${Date.now()}`,
+      code,
+      createdAt: TODAY,
+      updatedAt: TODAY,
+    };
+    setSuppliers((prev) => [created, ...prev]);
+    logAudit('Central Settings', 'Added Supplier', `${created.name} (${created.code})`);
+    notify('Supplier Added', `${created.name} (${created.code}) is now available for milk purchases.`);
+    return { ok: true };
+  };
+
+  const updateSupplier = (id: string, patch: Partial<Supplier>): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageSuppliers, 'Suppliers')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    setSuppliers((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, ...patch, updatedAt: TODAY } : s))
+    );
+    logAudit('Central Settings', 'Updated Supplier', `Supplier ${id}: ${Object.keys(patch).join(', ')}`);
+    notify('Supplier Updated', 'Supplier master updated (past purchase invoices unchanged).');
+    return { ok: true };
+  };
+
+  const archiveSupplier = (id: string): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageSuppliers, 'Suppliers')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    const sup = suppliers.find((s) => s.id === id);
+    if (!sup) return { ok: false, error: 'Not found' };
+    if (hasSupplierHistoricalTransactions(sup.name, purchases)) {
+      setSuppliers((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, active: false, updatedAt: TODAY } : s))
+      );
+      logAudit('Central Settings', 'Archived Supplier (Protected)', `${sup.name} deactivated to protect past purchase records.`);
+      notify('Supplier Archived', `${sup.name} deactivated; historical purchase invoices remain intact.`, 'warning');
+      return { ok: true };
+    }
+    setSuppliers((prev) => prev.filter((s) => s.id !== id));
+    logAudit('Central Settings', 'Removed Supplier', `${sup.name} (${sup.code})`);
+    notify('Supplier Removed', `${sup.name} removed.`, 'info');
+    return { ok: true };
+  };
+
+  const addPaymentMethod = (pm: Omit<PaymentMethodConfig, 'id'>): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageSettings, 'Payment Methods')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    const created: PaymentMethodConfig = { ...pm, id: `pm-${Date.now()}` };
+    setPaymentMethods((prev) => [...prev, created]);
+    logAudit('Central Settings', 'Added Payment Method', `${created.name} (${created.code})`);
+    notify('Payment Method Added', `"${created.name}" enabled.`);
+    return { ok: true };
+  };
+
+  const updatePaymentMethod = (id: string, patch: Partial<PaymentMethodConfig>): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageSettings, 'Payment Methods')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    setPaymentMethods((prev) => prev.map((pm) => (pm.id === id ? { ...pm, ...patch } : pm)));
+    logAudit('Central Settings', 'Updated Payment Method', `Method ${id}: ${JSON.stringify(patch)}`);
+    notify('Payment Method Updated', 'Payment rules updated.');
+    return { ok: true };
+  };
+
+  const scheduleProductPriceVersion = (input: {
+    productId: string;
+    newPrice: number;
+    effectiveDate: string;
+    reason: string;
+  }): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageProductsAndPrices, 'Product Prices')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    const prod = products.find((p) => p.id === input.productId);
+    if (!prod || input.newPrice <= 0 || !input.reason.trim()) {
+      notify('Invalid Price Update', 'Valid product, positive price, and update reason are required.', 'error');
+      return { ok: false, error: 'Invalid input' };
+    }
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const actor = getActorName();
+    const version: PriceVersionRecord = {
+      id: `pv-${Date.now()}`,
+      entityType: 'Product',
+      entityId: prod.id,
+      entityName: prod.name,
+      previousPrice: prod.sellingPrice,
+      newPrice: roundCurrency(input.newPrice),
+      effectiveDate: input.effectiveDate || TODAY,
+      createdAt: `${TODAY} ${nowTime}`,
+      updatedBy: actor,
+      reason: input.reason.trim(),
+    };
+    setPriceVersions((prev) => [version, ...prev]);
+
+    // Update live sellingPrice only if effective date is today or earlier; historical invoices/purchases keep their own snapshot!
+    if (version.effectiveDate <= TODAY) {
+      setProducts((prev) =>
+        prev.map((p) => (p.id === prod.id ? { ...p, sellingPrice: version.newPrice } : p))
+      );
+    }
+
+    logAudit(
+      'Price Versioning',
+      version.effectiveDate > TODAY ? 'Scheduled Future Product Price' : 'Updated Product Price',
+      `${prod.name}: ₹${prod.sellingPrice} → ₹${version.newPrice} (Effective ${version.effectiveDate}) • Reason: ${version.reason}`
+    );
+    notify(
+      version.effectiveDate > TODAY ? 'Future Price Scheduled' : 'Product Price Updated',
+      `${prod.name}: ₹${prod.sellingPrice} → ₹${version.newPrice} (Effective ${version.effectiveDate}). Past transactions remain unchanged.`
+    );
+    return { ok: true };
+  };
+
+  const scheduleMilkRateVersion = (input: {
+    milkType: 'Cow' | 'Buffalo';
+    newBaseRate: number;
+    effectiveDate: string;
+    reason: string;
+    configPatch?: Partial<MilkRateConfig>;
+  }): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageMilkRates, 'Milk Rates')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    const current = rateConfigs.find((r) => r.milkType === input.milkType) || rateConfigs[0];
+    if (!current || input.newBaseRate <= 0 || !input.reason.trim()) {
+      notify('Invalid Rate Update', 'Valid base rate and reason are required.', 'error');
+      return { ok: false, error: 'Invalid input' };
+    }
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const actor = getActorName();
+    const version: PriceVersionRecord = {
+      id: `pv-rate-${Date.now()}`,
+      entityType: 'MilkRate',
+      entityId: input.milkType,
+      entityName: `${input.milkType} Milk Base Rate`,
+      previousPrice: current.baseRate,
+      newPrice: roundCurrency(input.newBaseRate),
+      effectiveDate: input.effectiveDate || TODAY,
+      createdAt: `${TODAY} ${nowTime}`,
+      updatedBy: actor,
+      reason: input.reason.trim(),
+      rateConfigPatch: input.configPatch,
+    };
+    setPriceVersions((prev) => [version, ...prev]);
+
+    if (version.effectiveDate <= TODAY) {
+      const nextCfg: MilkRateConfig = {
+        ...current,
+        ...(input.configPatch || {}),
+        baseRate: version.newPrice,
+        effectiveDate: version.effectiveDate,
+        updatedBy: actor,
+      };
+      updateRateConfig(nextCfg);
+    } else {
+      logAudit(
+        'Milk Rate Versioning',
+        'Scheduled Future Milk Rate',
+        `${input.milkType}: Base ₹${current.baseRate} → ₹${version.newPrice} (Effective ${version.effectiveDate})`
+      );
+      notify(
+        'Future Milk Rate Scheduled',
+        `${input.milkType} rate ₹${version.newPrice}/L scheduled for ${version.effectiveDate}.`
+      );
+    }
+    return { ok: true };
+  };
+
+  const getEffectivePriceForProduct = (productId: string, targetDate = TODAY): number => {
+    const prod = products.find((p) => p.id === productId);
+    if (!prod) return 0;
+    return getEffectiveProductPrice(prod, priceVersions, targetDate).price;
+  };
+
+  const updateCentralSettings = (patch: {
+    khata?: Partial<CentralSystemSettings['khata']>;
+    inventory?: Partial<CentralSystemSettings['inventory']>;
+    invoice?: Partial<CentralSystemSettings['invoice']>;
+    tax?: Partial<CentralSystemSettings['tax']>;
+    backup?: Partial<CentralSystemSettings['backup']>;
+  }): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageSettings, 'System Settings')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    setCentralSettings((prev) => ({
+      khata: { ...prev.khata, ...(patch.khata || {}) },
+      inventory: { ...prev.inventory, ...(patch.inventory || {}) },
+      invoice: { ...prev.invoice, ...(patch.invoice || {}) },
+      tax: { ...prev.tax, ...(patch.tax || {}) },
+      backup: { ...prev.backup, ...(patch.backup || {}) },
+    }));
+    if (patch.tax?.gstNumber !== undefined) {
+      setBusiness((b) => ({ ...b, gstNumber: patch.tax?.gstNumber || b.gstNumber }));
+    }
+    logAudit('Central Settings', 'Updated System Configuration', `Updated sections: ${Object.keys(patch).join(', ')}`);
+    notify('Settings Saved', 'Central configuration synchronized across ERP modules.');
+    return { ok: true };
+  };
+
+  const updateCentralRoleMatrix = (
+    role: CentralRoleName,
+    patch: Partial<CentralRolePermissionMatrix>
+  ): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageSettings, 'Role Permissions')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    if (role === 'Super Admin' && roleView !== 'superadmin') {
+      notify('Restricted', 'Only Super Admin can alter Super Admin permissions.', 'error');
+      return { ok: false, error: 'Restricted' };
+    }
+    setCentralRoleMatrices((prev) => ({
+      ...prev,
+      [role]: { ...prev[role], ...patch },
+    }));
+    logAudit('Permissions', 'Updated Role Matrix', `${role}: ${JSON.stringify(patch)}`);
+    notify('Role Permissions Updated', `${role} permissions updated.`);
+    return { ok: true };
+  };
+
+  const createBackupSnapshot = (
+    trigger: 'Manual' | 'Automatic' | 'Pre-Restore Safety' = 'Manual',
+    note = ''
+  ): BackupSnapshotRecord => {
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const createdAt = `${TODAY} ${nowTime}`;
+    const actor = getActorName();
+    const snapshotData = {
+      exportedAt: new Date().toISOString(),
+      schemaVersion: 'central-settings-v1',
+      business,
+      branches,
+      farmers,
+      products,
+      productCategories,
+      masterUnits,
+      suppliers,
+      paymentMethods,
+      priceVersions,
+      centralSettings,
+      centralRoleMatrices,
+      rateConfigs,
+      rateHistory,
+      savedRateSheets,
+      collections,
+      purchases,
+      posInvoices,
+      payments,
+      stockMovements,
+      farmerPurchases,
+      farmerPayments,
+      farmerDeductions,
+      farmerLedgerEntries,
+      auditLogs,
+    };
+
+    const record: BackupSnapshotRecord = {
+      id: `bkp-${Date.now()}`,
+      backupNo: `BKP-${101 + backupHistory.length}`,
+      createdAt,
+      createdBy: trigger === 'Automatic' ? 'Auto Scheduler' : actor,
+      trigger,
+      note: note || `${trigger} full database snapshot`,
+      recordCounts: {
+        farmers: farmers.length,
+        products: products.length,
+        collections: collections.length,
+        ledgerEntries: farmerLedgerEntries.length,
+        purchases: farmerPurchases.length,
+        payments: farmerPayments.length,
+        suppliers: suppliers.length,
+      },
+      payloadJson: JSON.stringify(snapshotData),
+    };
+
+    setBackupHistory((prev) =>
+      [record, ...prev].slice(0, Math.max(3, centralSettings.backup.maxRetainedBackups))
+    );
+    if (trigger === 'Automatic') {
+      setCentralSettings((prev) => ({
+        ...prev,
+        backup: { ...prev.backup, lastAutoBackupAt: createdAt },
+      }));
+    }
+    logAudit(
+      'Backup & Recovery',
+      `${trigger} Backup Created`,
+      `${record.backupNo} (${record.recordCounts.ledgerEntries} ledger txns, ${record.recordCounts.farmers} farmers, ${record.recordCounts.products} products)`
+    );
+    if (trigger === 'Manual') {
+      notify('Backup Snapshot Created', `${record.backupNo} saved to Backup History.`);
+    }
+    return record;
+  };
+
+  const restoreFromBackupSnapshot = (backupIdOrJson: string): LedgerActionResult => {
+    if (!guardSettingsPermission(effectiveCentralPermissions.canManageBackups, 'Backup & Restore')) {
+      return { ok: false, error: 'Permission denied' };
+    }
+    const existingRecord = backupHistory.find((b) => b.id === backupIdOrJson);
+    const rawJson = existingRecord ? existingRecord.payloadJson : backupIdOrJson;
+    const validation = parseAndValidateBackupPayload(rawJson);
+    if (!validation.ok) {
+      notify('Restore Failed', validation.error, 'error');
+      return { ok: false, error: validation.error };
+    }
+
+    // Create pre-restore safety snapshot first
+    createBackupSnapshot(
+      'Pre-Restore Safety',
+      existingRecord ? `Auto safety before restoring ${existingRecord.backupNo}` : 'Auto safety before JSON file restore'
+    );
+
+    const d = validation.data;
+    if (d.business && typeof d.business === 'object') setBusiness(d.business as BusinessProfile);
+    if (Array.isArray(d.branches)) setBranches(d.branches as Branch[]);
+    if (Array.isArray(d.farmers)) setFarmers(d.farmers as Farmer[]);
+    if (Array.isArray(d.products)) setProducts(d.products as DairyProduct[]);
+    if (Array.isArray(d.productCategories)) setProductCategories(d.productCategories as MasterProductCategory[]);
+    if (Array.isArray(d.masterUnits)) setMasterUnits(d.masterUnits as MasterUnit[]);
+    if (Array.isArray(d.suppliers)) setSuppliers(d.suppliers as Supplier[]);
+    if (Array.isArray(d.paymentMethods)) setPaymentMethods(d.paymentMethods as PaymentMethodConfig[]);
+    if (Array.isArray(d.priceVersions)) setPriceVersions(d.priceVersions as PriceVersionRecord[]);
+    if (d.centralSettings && typeof d.centralSettings === 'object') {
+      setCentralSettings(d.centralSettings as CentralSystemSettings);
+    }
+    if (d.centralRoleMatrices && typeof d.centralRoleMatrices === 'object') {
+      setCentralRoleMatrices(d.centralRoleMatrices as Record<CentralRoleName, CentralRolePermissionMatrix>);
+    }
+    if (Array.isArray(d.rateConfigs)) setRateConfigs(d.rateConfigs as MilkRateConfig[]);
+    if (Array.isArray(d.rateHistory)) setRateHistory(d.rateHistory as RateHistoryItem[]);
+    if (Array.isArray(d.savedRateSheets)) setSavedRateSheets(d.savedRateSheets as SavedRateSheet[]);
+    if (Array.isArray(d.collections)) setCollections(d.collections as MilkCollection[]);
+    if (Array.isArray(d.purchases)) setPurchases(d.purchases as MilkPurchase[]);
+    if (Array.isArray(d.posInvoices)) setPosInvoices(d.posInvoices as PosInvoice[]);
+    if (Array.isArray(d.payments)) setPayments(d.payments as PaymentTransaction[]);
+    if (Array.isArray(d.stockMovements)) setStockMovements(d.stockMovements as StockMovement[]);
+    if (Array.isArray(d.farmerPurchases)) setFarmerPurchases(d.farmerPurchases as FarmerPurchase[]);
+    if (Array.isArray(d.farmerPayments)) setFarmerPayments(d.farmerPayments as FarmerPaymentRecord[]);
+    if (Array.isArray(d.farmerDeductions)) setFarmerDeductions(d.farmerDeductions as FarmerDeduction[]);
+    if (Array.isArray(d.farmerLedgerEntries)) setFarmerLedgerEntries(d.farmerLedgerEntries as FarmerLedgerEntry[]);
+
+    logAudit(
+      'Backup & Recovery',
+      'Database Restored',
+      existingRecord ? `Restored from ${existingRecord.backupNo}` : 'Restored from uploaded JSON backup'
+    );
+    notify('Backup Restored Successfully', 'All master data & historical ledger records restored.');
+    return { ok: true };
   };
 
   const addExpense = (e: Omit<ExpenseRecord, 'id' | 'receiptNo'>) => {
@@ -2133,6 +2845,34 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         recordFarmerDeduction,
         reverseFarmerLedgerEntry,
         resetLedgerDemoData,
+        productCategories,
+        addProductCategory,
+        updateProductCategory,
+        masterUnits,
+        addMasterUnit,
+        updateMasterUnit,
+        suppliers,
+        addSupplier,
+        updateSupplier,
+        archiveSupplier,
+        paymentMethods,
+        addPaymentMethod,
+        updatePaymentMethod,
+        priceVersions,
+        scheduleProductPriceVersion,
+        scheduleMilkRateVersion,
+        getEffectivePriceForProduct,
+        centralSettings,
+        updateCentralSettings,
+        centralRoleMatrices,
+        activeCentralRole,
+        effectiveCentralPermissions,
+        viewerReadOnlyMode,
+        setViewerReadOnlyMode,
+        updateCentralRoleMatrix,
+        backupHistory,
+        createBackupSnapshot,
+        restoreFromBackupSnapshot,
       }}
     >
       {children}

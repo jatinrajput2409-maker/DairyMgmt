@@ -17,6 +17,7 @@ import { IN_15_DAYS, TODAY } from '../data/mockData';
 export const ProductsAndInventoryPage: React.FC = () => {
   const {
     products,
+    productCategories,
     branches,
     selectedBranchId,
     stockMovements,
@@ -236,11 +237,13 @@ export const ProductsAndInventoryPage: React.FC = () => {
                 className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800"
               >
                 <option value="ALL">All Categories</option>
-                {(['Milk', 'Curd', 'Paneer', 'Ghee', 'Butter', 'Cheese', 'Buttermilk', 'Cream', 'Flavoured Milk', 'Cattle Feed', 'Animal Fodder', 'Supplements', 'Other'] as ProductCategory[]).map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
+                {productCategories
+                  .filter((c) => c.active)
+                  .map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
               </select>
             }
             columns={[
@@ -403,9 +406,13 @@ export const ProductsAndInventoryPage: React.FC = () => {
           <div>
             <label className="text-xs font-medium text-slate-500">Category</label>
             <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as ProductCategory })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
-              {(['Milk', 'Curd', 'Paneer', 'Ghee', 'Butter', 'Cheese', 'Buttermilk', 'Cream', 'Flavoured Milk', 'Other'] as ProductCategory[]).map((c) => (
-                <option key={c}>{c}</option>
-              ))}
+              {productCategories
+                .filter((c) => c.active)
+                .map((c) => (
+                  <option key={c.id} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
             </select>
           </div>
           <div>

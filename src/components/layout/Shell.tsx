@@ -64,6 +64,11 @@ const SIDEBAR_MODULES: SidebarModule[] = [
     roles: ['manager'],
   },
   {
+    id: 'manager_settings',
+    icon: <Settings className="h-4 w-4" />,
+    roles: ['manager'],
+  },
+  {
     id: 'superadmin',
     icon: <Crown className="h-4 w-4" />,
     subCount: 4,
@@ -463,7 +468,7 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
         {/* Mobile Bottom Navigation for Manager */}
         {roleView === 'manager' && (
-          <nav className="no-print fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-slate-900/95">
+          <nav className="no-print fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-slate-900/95">
             {visibleModules.map((mod) => {
               const active = activeModule === mod.id;
               return (
