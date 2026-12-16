@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type {
   AppNotification,
   AuditLog,
   Branch,
   BusinessProfile,
+  Company,
   Customer,
   DairyProduct,
   DeliveryRecord,
@@ -12,6 +13,7 @@ import type {
   Farmer,
   Language,
   MainModuleId,
+  Manager,
   MilkCollection,
   MilkPurchase,
   MilkRateConfig,
@@ -29,13 +31,14 @@ import type {
 import {
   INITIAL_AUDIT_LOGS,
   INITIAL_BRANCHES,
-  INITIAL_BUSINESS,
   INITIAL_COLLECTIONS,
+  INITIAL_COMPANIES,
   INITIAL_CUSTOMERS,
   INITIAL_DELIVERIES,
   INITIAL_EMPLOYEES,
   INITIAL_EXPENSES,
   INITIAL_FARMERS,
+  INITIAL_MANAGERS,
   INITIAL_NOTIFICATIONS,
   INITIAL_PAYMENTS,
   INITIAL_PLANS,
@@ -81,10 +84,28 @@ interface DairyContextValue {
   loginUser: (email: string) => void;
   logoutUser: () => void;
 
-  // Core Business & SaaS
+  // Core Business & Multi-Company SaaS
+  companies: Company[];
+  activeCompany: Company;
+  activeCompanyId: string;
+  addCompany: (
+    c: Omit<Company, 'id' | 'code' | 'setActive' | 'createdDate'>,
+    setAsActiveNow?: boolean
+  ) => Company;
+  updateCompany: (id: string, patch: Partial<Company>) => void;
+  toggleCompanyActiveStatus: (id: string) => void;
+  setActiveCompany: (id: string) => boolean;
+
+  managers: Manager[];
+  allManagers: Manager[];
+  addManager: (m: Omit<Manager, 'id' | 'code' | 'companyId' | 'joinedDate'>) => Manager;
+  updateManager: (id: string, patch: Partial<Manager>) => void;
+  deleteManager: (id: string) => void;
+
   business: BusinessProfile;
   updateBusiness: (b: Partial<BusinessProfile>) => void;
   branches: Branch[];
+  allBranches: Branch[];
   addBranch: (b: Omit<Branch, 'id'>) => void;
 
   // Entities
@@ -220,6 +241,8 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const DEFAULT_SUBTAB: Record<MainModuleId, string> = {
     dashboard: 'overview',
+    company_onboard: 'companies',
+    manager_onboard: 'managers',
     farmer_onboard: 'onboard',
     milk_rate_sheet: 'sheet',
     manager_collection: 'collect',
@@ -237,6 +260,8 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setActiveModule(mod);
     setActiveSubTab(subTab || DEFAULT_SUBTAB[mod]);
     if (mod === 'dashboard') setCurrentPageState('dashboard');
+    else if (mod === 'company_onboard') setCurrentPageState('company_onboard');
+    else if (mod === 'manager_onboard') setCurrentPageState('manager_onboard');
     else if (mod === 'reports') setCurrentPageState('reports');
     else if (mod === 'setup') setCurrentPageState('setup');
     else if (mod === 'superadmin') setCurrentPageState('admin');
@@ -249,6 +274,12 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     switch (page) {
       case 'dashboard':
         openModule('dashboard', 'overview');
+        break;
+      case 'company_onboard':
+        openModule('company_onboard', 'companies');
+        break;
+      case 'manager_onboard':
+        openModule('manager_onboard', 'managers');
         break;
       case 'onboard':
         if (roleView === 'manager') openModule('farmer_onboard', 'onboard');
@@ -290,10 +321,73 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const [companies, setCompanies] = useState<Company[]>(INITIAL_COMPANIES);
+  const [rawManagers, setRawManagers] = useState<Manager[]>(INITIAL_MANAGERS);
+  const [rawBranches, setBranches] = useState<Branch[]>(INITIAL_BRANCHES);
+  const [rawFarmers, setFarmers] = useState<Farmer[]>(INITIAL_FARMERS);
+  const [rateConfigs, setRateConfigs] = useState<MilkRateConfig[]>(INITIAL_RATE_CONFIGS);
+  const [rateHistory, setRateHistory] = useState<RateHistoryItem[]>(INITIAL_RATE_HISTORY);
+  const [rawCollections, setCollections] = useState<MilkCollection[]>(INITIAL_COLLECTIONS);
+  const [rawPurchases, setPurchases] = useState<MilkPurchase[]>(INITIAL_PURCHASES);
+  const [rawCustomers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
+  const [rawDeliveries, setDeliveries] = useState<DeliveryRecord[]>(INITIAL_DELIVERIES);
+  const [rawProducts, setProducts] = useState<DairyProduct[]>(INITIAL_PRODUCTS);
+  const [rawStockMovements, setStockMovements] = useState<StockMovement[]>(INITIAL_STOCK_MOVEMENTS);
+  const [rawProcessingBatches, setProcessingBatches] = useState<ProcessingBatch[]>(INITIAL_PROCESSING_BATCHES);
+  const [rawPosInvoices, setPosInvoices] = useState<PosInvoice[]>(INITIAL_POS_INVOICES);
+  const [rawPayments, setPayments] = useState<PaymentTransaction[]>(INITIAL_PAYMENTS);
+  const [rawExpenses, setExpenses] = useState<ExpenseRecord[]>(INITIAL_EXPENSES);
+  const [rawEmployees, setEmployees] = useState<Employee[]>(INITIAL_EMPLOYEES);
+  const [tenants, setTenants] = useState<TenantBusiness[]>(INITIAL_TENANTS);
+  const [plans, setPlans] = useState<SubscriptionPlanConfig[]>(INITIAL_PLANS);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [notifications, setNotifications] = useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
+  const [rateSheetOverrides, setRateSheetOverrides] = useState<Record<string, number>>({});
+  const [rawSavedRateSheets, setSavedRateSheets] = useState<SavedRateSheet[]>(INITIAL_SAVED_RATE_SHEETS);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const activeCompany = useMemo(
+    () => companies.find((c) => c.setActive && c.active) || companies.find((c) => c.active) || companies[0],
+    [companies]
+  );
+  const activeCompanyId = activeCompany.id;
+
+  const business: BusinessProfile = useMemo(
+    () => ({
+      id: activeCompany.id,
+      name: activeCompany.name,
+      ownerName: activeCompany.ownerName,
+      phone: activeCompany.phone,
+      email: activeCompany.email,
+      address: activeCompany.address,
+      gstNumber: activeCompany.gstNumber,
+      businessType: activeCompany.businessType,
+      plan: activeCompany.plan,
+      logoText: activeCompany.logoText,
+    }),
+    [activeCompany]
+  );
+
+  const branches = useMemo(() => rawBranches.filter((b) => (b.companyId || 'comp-1') === activeCompanyId), [rawBranches, activeCompanyId]);
+  const managers = useMemo(() => rawManagers.filter((m) => m.companyId === activeCompanyId), [rawManagers, activeCompanyId]);
+  const farmers = useMemo(() => rawFarmers.filter((f) => (f.companyId || 'comp-1') === activeCompanyId), [rawFarmers, activeCompanyId]);
+  const collections = useMemo(() => rawCollections.filter((c) => (c.companyId || 'comp-1') === activeCompanyId), [rawCollections, activeCompanyId]);
+  const purchases = useMemo(() => rawPurchases.filter((p) => (p.companyId || 'comp-1') === activeCompanyId), [rawPurchases, activeCompanyId]);
+  const customers = useMemo(() => rawCustomers.filter((c) => (c.companyId || 'comp-1') === activeCompanyId), [rawCustomers, activeCompanyId]);
+  const deliveries = useMemo(() => rawDeliveries.filter((d) => (d.companyId || 'comp-1') === activeCompanyId), [rawDeliveries, activeCompanyId]);
+  const products = useMemo(() => rawProducts.filter((p) => (p.companyId || 'comp-1') === activeCompanyId), [rawProducts, activeCompanyId]);
+  const stockMovements = useMemo(() => rawStockMovements.filter((s) => (s.companyId || 'comp-1') === activeCompanyId), [rawStockMovements, activeCompanyId]);
+  const processingBatches = useMemo(() => rawProcessingBatches.filter((pb) => (pb.companyId || 'comp-1') === activeCompanyId), [rawProcessingBatches, activeCompanyId]);
+  const posInvoices = useMemo(() => rawPosInvoices.filter((inv) => (inv.companyId || 'comp-1') === activeCompanyId), [rawPosInvoices, activeCompanyId]);
+  const payments = useMemo(() => rawPayments.filter((p) => (p.companyId || 'comp-1') === activeCompanyId), [rawPayments, activeCompanyId]);
+  const expenses = useMemo(() => rawExpenses.filter((e) => (e.companyId || 'comp-1') === activeCompanyId), [rawExpenses, activeCompanyId]);
+  const employees = useMemo(() => rawEmployees.filter((e) => (e.companyId || 'comp-1') === activeCompanyId), [rawEmployees, activeCompanyId]);
+  const savedRateSheets = useMemo(() => rawSavedRateSheets.filter((s) => (s.companyId || 'comp-1') === activeCompanyId), [rawSavedRateSheets, activeCompanyId]);
+
   const setRoleView = (role: UserRoleView) => {
     setRoleViewState(role);
-    if (role === 'manager' && selectedBranchId === 'ALL' && INITIAL_BRANCHES[0]) {
-      setSelectedBranchId(INITIAL_BRANCHES[0].id);
+    if ((role === 'manager' || role === 'user') && selectedBranchId === 'ALL' && branches[0]) {
+      setSelectedBranchId(branches[0].id);
     } else if (role === 'admin' || role === 'superadmin') {
       setSelectedBranchId('ALL');
     }
@@ -305,30 +399,6 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       openModule('dashboard', 'overview');
     }
   };
-
-  const [business, setBusiness] = useState<BusinessProfile>(INITIAL_BUSINESS);
-  const [branches, setBranches] = useState<Branch[]>(INITIAL_BRANCHES);
-  const [farmers, setFarmers] = useState<Farmer[]>(INITIAL_FARMERS);
-  const [rateConfigs, setRateConfigs] = useState<MilkRateConfig[]>(INITIAL_RATE_CONFIGS);
-  const [rateHistory, setRateHistory] = useState<RateHistoryItem[]>(INITIAL_RATE_HISTORY);
-  const [collections, setCollections] = useState<MilkCollection[]>(INITIAL_COLLECTIONS);
-  const [purchases, setPurchases] = useState<MilkPurchase[]>(INITIAL_PURCHASES);
-  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
-  const [deliveries, setDeliveries] = useState<DeliveryRecord[]>(INITIAL_DELIVERIES);
-  const [products, setProducts] = useState<DairyProduct[]>(INITIAL_PRODUCTS);
-  const [stockMovements, setStockMovements] = useState<StockMovement[]>(INITIAL_STOCK_MOVEMENTS);
-  const [processingBatches, setProcessingBatches] = useState<ProcessingBatch[]>(INITIAL_PROCESSING_BATCHES);
-  const [posInvoices, setPosInvoices] = useState<PosInvoice[]>(INITIAL_POS_INVOICES);
-  const [payments, setPayments] = useState<PaymentTransaction[]>(INITIAL_PAYMENTS);
-  const [expenses, setExpenses] = useState<ExpenseRecord[]>(INITIAL_EXPENSES);
-  const [employees, setEmployees] = useState<Employee[]>(INITIAL_EMPLOYEES);
-  const [tenants, setTenants] = useState<TenantBusiness[]>(INITIAL_TENANTS);
-  const [plans, setPlans] = useState<SubscriptionPlanConfig[]>(INITIAL_PLANS);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
-  const [notifications, setNotifications] = useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
-  const [rateSheetOverrides, setRateSheetOverrides] = useState<Record<string, number>>({});
-  const [savedRateSheets, setSavedRateSheets] = useState<SavedRateSheet[]>(INITIAL_SAVED_RATE_SHEETS);
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -381,7 +451,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const loginUser = (email: string) => {
     setIsAuthenticated(true);
-    setBusiness((b) => ({ ...b, email }));
+    setCompanies((prev) => prev.map((c) => (c.id === activeCompanyId ? { ...c, email } : c)));
     setCurrentPage('dashboard');
     notify('Welcome to Smart Dairy ERP', `Signed in as ${email}`);
   };
@@ -393,13 +463,162 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateBusiness = (patch: Partial<BusinessProfile>) => {
-    setBusiness((prev) => ({ ...prev, ...patch }));
+    setCompanies((prev) =>
+      prev.map((c) => (c.id === activeCompanyId ? { ...c, ...patch } : c))
+    );
     logAudit('Business Setup', 'Updated Profile', `Updated ${Object.keys(patch).join(', ')}`);
     notify('Business Profile Saved', 'Your dairy settings have been updated.');
   };
 
+  const addCompany = (
+    c: Omit<Company, 'id' | 'code' | 'setActive' | 'createdDate'>,
+    setAsActiveNow = false
+  ): Company => {
+    const id = `comp-${Date.now()}`;
+    const code = `CMP-${101 + companies.length}`;
+    const canSetActive = setAsActiveNow && c.active;
+    const newCompany: Company = {
+      ...c,
+      id,
+      code,
+      setActive: canSetActive,
+      createdDate: TODAY,
+    };
+
+    const defaultBranch: Branch = {
+      id: `br-${Date.now()}`,
+      companyId: id,
+      name: `${c.city.split(',')[0] || c.name} Main Center`,
+      code: `${(c.logoText || 'HQ').slice(0, 3).toUpperCase()}-01`,
+      city: c.city.split(',')[0] || c.city || 'HQ',
+      manager: 'Pending Assignment',
+      phone: c.phone,
+      rawCowMilkL: 0,
+      rawBuffaloMilkL: 0,
+      processedMilkL: 0,
+      active: c.active,
+    };
+
+    setCompanies((prev) => {
+      const updated = canSetActive ? prev.map((item) => ({ ...item, setActive: false })) : prev;
+      return [newCompany, ...updated];
+    });
+    setBranches((prev) => [...prev, defaultBranch]);
+
+    if (canSetActive) {
+      setSelectedBranchId(roleView === 'manager' || roleView === 'user' ? defaultBranch.id : 'ALL');
+    }
+
+    logAudit('Company Onboard', 'Onboarded Company', `${newCompany.name} (${code}) • Status: ${c.active ? 'Active' : 'Inactive'}`);
+    notify(
+      canSetActive ? 'Company Onboarded & Set Active' : 'Company Onboarded',
+      canSetActive
+        ? `${newCompany.name} (${code}) is now the active company for the entire system.`
+        : `${newCompany.name} (${code}) added with default branch ${defaultBranch.code}.`
+    );
+    return newCompany;
+  };
+
+  const updateCompany = (id: string, patch: Partial<Company>) => {
+    const existing = companies.find((c) => c.id === id);
+    if (!existing) return;
+    if (existing.setActive && patch.active === false) {
+      notify(
+        'Cannot Deactivate Set Active Company',
+        'Switch Set Active to another Active company first before marking this company Inactive.',
+        'warning'
+      );
+      return;
+    }
+    setCompanies((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+    logAudit('Company Onboard', 'Updated Company', `${existing.name} (${existing.code})`);
+    notify('Company Updated', `${patch.name || existing.name} details saved.`);
+  };
+
+  const toggleCompanyActiveStatus = (id: string) => {
+    const target = companies.find((c) => c.id === id);
+    if (!target) return;
+    if (target.setActive && target.active) {
+      notify(
+        'Cannot Deactivate Current System Company',
+        `${target.name} is currently Set Active. Please Set Active another company first.`,
+        'warning'
+      );
+      return;
+    }
+    const nextActive = !target.active;
+    setCompanies((prev) => prev.map((c) => (c.id === id ? { ...c, active: nextActive } : c)));
+    logAudit('Company Onboard', nextActive ? 'Activated Company' : 'Deactivated Company', `${target.name} (${target.code})`);
+    notify(
+      nextActive ? 'Company Activated' : 'Company Marked Inactive',
+      `${target.name} is now ${nextActive ? 'Active' : 'Inactive'}.`,
+      nextActive ? 'success' : 'info'
+    );
+  };
+
+  const setActiveCompany = (id: string): boolean => {
+    const target = companies.find((c) => c.id === id);
+    if (!target) return false;
+    if (!target.active) {
+      notify(
+        'Company is Inactive',
+        `Please mark "${target.name}" as Active first before setting it as the active system company.`,
+        'warning'
+      );
+      return false;
+    }
+    if (target.setActive) return true;
+
+    setCompanies((prev) => prev.map((c) => ({ ...c, setActive: c.id === id })));
+    const nextCompanyBranches = rawBranches.filter((b) => (b.companyId || 'comp-1') === id);
+    if (roleView === 'manager' || roleView === 'user') {
+      setSelectedBranchId(nextCompanyBranches[0]?.id || 'ALL');
+    } else {
+      setSelectedBranchId('ALL');
+    }
+    logAudit('Company Onboard', 'Switched Active System Company', `System now running for ${target.name} (${target.code})`);
+    notify(
+      'Active System Company Changed',
+      `Entire ERP system is now running for ${target.name} (${target.code}).`
+    );
+    return true;
+  };
+
+  const addManager = (m: Omit<Manager, 'id' | 'code' | 'companyId' | 'joinedDate'>): Manager => {
+    const code = `MGR-${101 + managers.length}`;
+    const newManager: Manager = {
+      ...m,
+      id: `mgr-${Date.now()}`,
+      code,
+      companyId: activeCompanyId,
+      joinedDate: TODAY,
+    };
+    setRawManagers((prev) => [newManager, ...prev]);
+    logAudit('Manager Onboard', 'Onboarded Manager', `${newManager.name} (${code}) for ${activeCompany.name}`);
+    notify('Manager Onboarded', `${newManager.name} (${code}) assigned to ${activeCompany.name}.`);
+    return newManager;
+  };
+
+  const updateManager = (id: string, patch: Partial<Manager>) => {
+    const existing = rawManagers.find((m) => m.id === id);
+    setRawManagers((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+    if (existing) {
+      logAudit('Manager Onboard', 'Updated Manager', `${existing.name} (${existing.code})`);
+    }
+    notify('Manager Updated', 'Manager details & permissions saved.');
+  };
+
+  const deleteManager = (id: string) => {
+    const target = rawManagers.find((m) => m.id === id);
+    setRawManagers((prev) => prev.filter((m) => m.id !== id));
+    if (target) {
+      logAudit('Manager Onboard', 'Removed Manager', `${target.name} (${target.code})`);
+      notify('Manager Removed', `${target.name} removed from ${activeCompany.name}.`, 'info');
+    }
+  };
+
   const addBranch = (b: Omit<Branch, 'id'>) => {
-    const newBranch: Branch = { ...b, id: `br-${Date.now()}` };
+    const newBranch: Branch = { ...b, companyId: b.companyId || activeCompanyId, id: `br-${Date.now()}` };
     setBranches((prev) => [...prev, newBranch]);
     logAudit('Branches', 'Added Branch', `${b.name} (${b.code})`);
     notify('Branch Added', `${b.name} is now active.`);
@@ -499,6 +718,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const id = sheet.id || `rs-${Date.now()}`;
     const saved: SavedRateSheet = {
       ...sheet,
+      companyId: sheet.companyId || activeCompanyId,
       id,
       updatedAt: TODAY,
     };
@@ -506,7 +726,11 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const exists = prev.some((s) => s.id === id);
       const updated = exists ? prev.map((s) => (s.id === id ? saved : s)) : [saved, ...prev];
       if (saved.active) {
-        return updated.map((s) => (s.id !== saved.id ? { ...s, active: false } : s));
+        return updated.map((s) =>
+          (s.companyId || 'comp-1') === activeCompanyId && s.id !== saved.id
+            ? { ...s, active: false }
+            : s
+        );
       }
       return updated;
     });
@@ -518,8 +742,10 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const target = savedRateSheets.find((s) => s.id === id);
     setSavedRateSheets((prev) => {
       const remaining = prev.filter((s) => s.id !== id);
-      if (target?.active && remaining.length > 0 && !remaining.some((s) => s.active)) {
-        return remaining.map((s, idx) => (idx === 0 ? { ...s, active: true } : s));
+      const companyRemaining = remaining.filter((s) => (s.companyId || 'comp-1') === activeCompanyId);
+      if (target?.active && companyRemaining.length > 0 && !companyRemaining.some((s) => s.active)) {
+        const firstId = companyRemaining[0].id;
+        return remaining.map((s) => (s.id === firstId ? { ...s, active: true } : s));
       }
       return remaining;
     });
@@ -530,7 +756,9 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const target = savedRateSheets.find((s) => s.id === id);
     if (!target || target.active) return;
     setSavedRateSheets((prev) =>
-      prev.map((s) => ({ ...s, active: s.id === id }))
+      prev.map((s) =>
+        (s.companyId || 'comp-1') === activeCompanyId ? { ...s, active: s.id === id } : s
+      )
     );
     notify('Active Rate Sheet Updated', `"${target.name}" is now active.`);
   };
@@ -557,6 +785,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const addFarmer = (f: Omit<Farmer, 'id' | 'code' | 'totalSuppliedL' | 'pendingBalance' | 'joinedDate'>) => {
     const newFarmer: Farmer = {
       ...f,
+      companyId: f.companyId || activeCompanyId,
       id: `f-${Date.now()}`,
       code: `FRM-${101 + farmers.length}`,
       totalSuppliedL: 0,
@@ -605,6 +834,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const newCol: MilkCollection = {
       id: `col-${Date.now()}`,
+      companyId: activeCompanyId,
       receiptNo,
       date: TODAY,
       time,
@@ -652,6 +882,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setStockMovements((prev) => [
       {
         id: `sm-${Date.now()}`,
+        companyId: activeCompanyId,
         dateTime: `${TODAY} ${time}`,
         itemName: `Raw ${input.milkType} Milk`,
         itemType: 'Raw Milk',
@@ -765,11 +996,12 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const addPurchase = (p: Omit<MilkPurchase, 'id' | 'invoiceNo'>) => {
     const invoiceNo = `PUR-${903 + purchases.length}`;
-    const newPur: MilkPurchase = { ...p, id: `pur-${Date.now()}`, invoiceNo };
+    const newPur: MilkPurchase = { ...p, companyId: p.companyId || activeCompanyId, id: `pur-${Date.now()}`, invoiceNo };
     setPurchases((prev) => [newPur, ...prev]);
     setStockMovements((prev) => [
       {
         id: `sm-${Date.now()}`,
+        companyId: activeCompanyId,
         dateTime: `${p.date} ${new Date().toTimeString().slice(0, 5)}`,
         itemName: `Raw ${p.milkType} Milk`,
         itemType: 'Raw Milk',
@@ -787,7 +1019,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const addCustomer = (c: Omit<Customer, 'id' | 'code'>) => {
     const code = `CUS-${201 + customers.length}`;
-    setCustomers((prev) => [{ ...c, id: `c-${Date.now()}`, code }, ...prev]);
+    setCustomers((prev) => [{ ...c, companyId: c.companyId || activeCompanyId, id: `c-${Date.now()}`, code }, ...prev]);
     notify('Customer Added', `${c.name} (${code}) created.`);
   };
 
@@ -810,6 +1042,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setStockMovements((prev) => [
         {
           id: `sm-${Date.now()}`,
+          companyId: activeCompanyId,
           dateTime: `${TODAY} ${new Date().toTimeString().slice(0, 5)}`,
           itemName: `${target.milkType} Milk (Delivery)`,
           itemType: 'Processed Milk',
@@ -835,12 +1068,12 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const addDelivery = (d: Omit<DeliveryRecord, 'id'>) => {
-    setDeliveries((prev) => [{ ...d, id: `del-${Date.now()}` }, ...prev]);
+    setDeliveries((prev) => [{ ...d, companyId: d.companyId || activeCompanyId, id: `del-${Date.now()}` }, ...prev]);
     notify('Delivery Scheduled', `${d.customerName} added to ${d.route}`);
   };
 
   const addProduct = (p: Omit<DairyProduct, 'id'>) => {
-    setProducts((prev) => [{ ...p, id: `p-${Date.now()}` }, ...prev]);
+    setProducts((prev) => [{ ...p, companyId: p.companyId || activeCompanyId, id: `p-${Date.now()}` }, ...prev]);
     notify('Product Added', `${p.name} added to catalog.`);
   };
 
@@ -886,6 +1119,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setStockMovements((prev) => [
       {
         id: `sm-${Date.now()}`,
+        companyId: activeCompanyId,
         dateTime: `${TODAY} ${new Date().toTimeString().slice(0, 5)}`,
         itemName: input.itemName,
         itemType: input.itemType,
@@ -903,7 +1137,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const addProcessingBatch = (b: Omit<ProcessingBatch, 'id' | 'batchNo'>) => {
     const batchNo = `PB-${304 + processingBatches.length}`;
-    const newBatch: ProcessingBatch = { ...b, id: `pb-${Date.now()}`, batchNo };
+    const newBatch: ProcessingBatch = { ...b, companyId: b.companyId || activeCompanyId, id: `pb-${Date.now()}`, batchNo };
     setProcessingBatches((prev) => [newBatch, ...prev]);
 
     // Deduct raw milk & add stock movement
@@ -923,6 +1157,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setStockMovements((prev) => [
       {
         id: `sm-out-${Date.now()}`,
+        companyId: activeCompanyId,
         dateTime: `${b.date} ${new Date().toTimeString().slice(0, 5)}`,
         itemName: b.targetProduct,
         itemType: 'Product',
@@ -935,6 +1170,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       },
       {
         id: `sm-in-${Date.now() + 1}`,
+        companyId: activeCompanyId,
         dateTime: `${b.date} ${new Date().toTimeString().slice(0, 5)}`,
         itemName: `Raw ${b.rawMilkType} Milk`,
         itemType: 'Raw Milk',
@@ -953,7 +1189,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const createPosInvoice = (inv: Omit<PosInvoice, 'id' | 'invoiceNo' | 'dateTime'>) => {
     const invoiceNo = `INV-${4404 + posInvoices.length}`;
     const dateTime = `${TODAY} ${new Date().toTimeString().slice(0, 5)}`;
-    const newInv: PosInvoice = { ...inv, id: `inv-${Date.now()}`, invoiceNo, dateTime };
+    const newInv: PosInvoice = { ...inv, companyId: inv.companyId || activeCompanyId, id: `inv-${Date.now()}`, invoiceNo, dateTime };
 
     setPosInvoices((prev) => [newInv, ...prev]);
 
@@ -970,6 +1206,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Record stock movements
     const movements: StockMovement[] = inv.items.map((item, idx) => ({
       id: `sm-pos-${Date.now()}-${idx}`,
+      companyId: activeCompanyId,
       dateTime,
       itemName: item.name,
       itemType: 'Product',
@@ -1011,7 +1248,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const addPayment = (p: Omit<PaymentTransaction, 'id' | 'voucherNo'>) => {
     const voucherNo = `VCH-${705 + payments.length}`;
-    const newPay: PaymentTransaction = { ...p, id: `pay-${Date.now()}`, voucherNo };
+    const newPay: PaymentTransaction = { ...p, companyId: p.companyId || activeCompanyId, id: `pay-${Date.now()}`, voucherNo };
     setPayments((prev) => [newPay, ...prev]);
 
     if (p.partyType === 'Farmer') {
@@ -1034,13 +1271,13 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const addExpense = (e: Omit<ExpenseRecord, 'id' | 'receiptNo'>) => {
     const receiptNo = `EXP-${105 + expenses.length}`;
-    setExpenses((prev) => [{ ...e, id: `exp-${Date.now()}`, receiptNo }, ...prev]);
+    setExpenses((prev) => [{ ...e, companyId: e.companyId || activeCompanyId, id: `exp-${Date.now()}`, receiptNo }, ...prev]);
     notify('Expense Recorded', `${e.category}: ₹${e.amount.toLocaleString('en-IN')}`);
   };
 
   const addEmployee = (e: Omit<Employee, 'id' | 'empCode'>) => {
     const empCode = `EMP-0${employees.length + 1}`;
-    setEmployees((prev) => [{ ...e, id: `emp-${Date.now()}`, empCode }, ...prev]);
+    setEmployees((prev) => [{ ...e, companyId: e.companyId || activeCompanyId, id: `emp-${Date.now()}`, empCode }, ...prev]);
     notify('Employee Added', `${e.name} (${empCode}) onboarded.`);
   };
 
@@ -1086,9 +1323,22 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isAuthenticated,
         loginUser,
         logoutUser,
+        companies,
+        activeCompany,
+        activeCompanyId,
+        addCompany,
+        updateCompany,
+        toggleCompanyActiveStatus,
+        setActiveCompany,
+        managers,
+        allManagers: rawManagers,
+        addManager,
+        updateManager,
+        deleteManager,
         business,
         updateBusiness,
         branches,
+        allBranches: rawBranches,
         addBranch,
         farmers,
         addFarmer,

@@ -20,6 +20,7 @@ import {
   ShoppingCart,
   Sun,
   Table2,
+  UserCog,
   UserPlus,
   Wallet,
   Wifi,
@@ -42,6 +43,16 @@ const SIDEBAR_MODULES: SidebarModule[] = [
     id: 'dashboard',
     icon: <LayoutDashboard className="h-4 w-4" />,
     roles: ['superadmin', 'admin', 'user'],
+  },
+  {
+    id: 'company_onboard',
+    icon: <Building2 className="h-4 w-4" />,
+    roles: ['admin', 'superadmin'],
+  },
+  {
+    id: 'manager_onboard',
+    icon: <UserCog className="h-4 w-4" />,
+    roles: ['admin', 'superadmin'],
   },
   {
     id: 'farmer_onboard',
@@ -119,6 +130,7 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
     setLanguage,
     selectedBranchId,
     setSelectedBranchId,
+    activeCompany,
     branches,
     business,
     isOfflineMode,
@@ -304,6 +316,25 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
                   </button>
                 ))}
               </div>
+
+              {/* Active Company Indicator */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (roleView === 'admin' || roleView === 'superadmin') {
+                    openModule('company_onboard', 'companies');
+                  }
+                }}
+                title="Currently Set Active Company for ERP"
+                className={`inline-flex max-w-[190px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-green-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 ${
+                  roleView === 'admin' || roleView === 'superadmin'
+                    ? 'cursor-pointer hover:border-green-600'
+                    : 'cursor-default'
+                }`}
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full bg-green-600" />
+                <span className="truncate">{activeCompany.name}</span>
+              </button>
 
               {/* Branch Selector */}
               {roleView !== 'superadmin' && (

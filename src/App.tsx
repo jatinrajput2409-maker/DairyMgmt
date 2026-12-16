@@ -5,11 +5,13 @@ import { ToastContainer } from './components/ui/Common';
 import { AuthAndSetupPage } from './pages/AuthAndSetupPage';
 import { DashboardPage } from './pages/DashboardPage';
 import {
+  AdminManagerOnboardModule,
+  CompanyOnboardModule,
   FinanceTeamModule,
   InventoryPlantModule,
   ManagerCollectionModule,
   ManagerFarmerHistoryModule,
-  ManagerOnboardModule,
+  ManagerOnboardModule as FarmerOnboardModule,
   ManagerRateSheetModule,
   ProcurementModule,
   SalesModule,
@@ -29,8 +31,12 @@ const AppRouter: React.FC = () => {
     switch (activeModule) {
       case 'dashboard':
         return <DashboardPage />;
+      case 'company_onboard':
+        return <CompanyOnboardModule />;
+      case 'manager_onboard':
+        return <AdminManagerOnboardModule />;
       case 'farmer_onboard':
-        return <ManagerOnboardModule />;
+        return <FarmerOnboardModule />;
       case 'milk_rate_sheet':
         return <ManagerRateSheetModule />;
       case 'manager_collection':

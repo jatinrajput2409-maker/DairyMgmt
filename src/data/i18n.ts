@@ -27,6 +27,8 @@ export const TRANSLATIONS: Record<
     allBranches: 'All Branches',
     modules: {
       dashboard: 'Dashboard',
+      company_onboard: 'Company Onboard',
+      manager_onboard: 'Manager Onboard',
       farmer_onboard: 'Farmer Onboard',
       milk_rate_sheet: 'Milk Rate Sheet',
       manager_collection: 'Milk Collection',
@@ -41,6 +43,8 @@ export const TRANSLATIONS: Record<
     },
     nav: {
       dashboard: 'Dashboard',
+      company_onboard: 'Company Onboard',
+      manager_onboard: 'Manager Onboard',
       collection: 'Daily Collection',
       onboard: 'Farmer Onboard',
       rate_sheet: 'Milk Rate Sheet',
@@ -67,6 +71,8 @@ export const TRANSLATIONS: Record<
     allBranches: 'सभी शाखाएँ',
     modules: {
       dashboard: 'डैशबोर्ड',
+      company_onboard: 'कंपनी ऑनबोर्ड (Company)',
+      manager_onboard: 'मैनेजर ऑनबोर्ड (Manager)',
       farmer_onboard: 'किसान जोड़ें (Onboard)',
       milk_rate_sheet: 'दूध रेट शीट (FAT/LR)',
       manager_collection: 'दूध संग्रह (Collection)',
@@ -81,6 +87,8 @@ export const TRANSLATIONS: Record<
     },
     nav: {
       dashboard: 'डैशबोर्ड',
+      company_onboard: 'कंपनी ऑनबोर्ड',
+      manager_onboard: 'मैनेजर ऑनबोर्ड',
       collection: 'रोज़ाना दूध संग्रह',
       onboard: 'किसान जोड़ें (Onboard)',
       rate_sheet: 'दूध रेट शीट (FAT/LR)',

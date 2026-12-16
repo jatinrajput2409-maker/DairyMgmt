@@ -17,6 +17,7 @@ import {
   TrendingUp,
   Truck,
   UserCheck,
+  UserCog,
   UserPlus,
   Users,
   Wallet,
@@ -32,7 +33,9 @@ export const DashboardPage: React.FC = () => {
   const {
     roleView,
     selectedBranchId,
+    activeCompany,
     branches,
+    managers,
     collections,
     purchases,
     posInvoices,
@@ -245,11 +248,30 @@ export const DashboardPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3.5 dark:border-slate-800">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">
             {roleView === 'manager' ? 'Manager Dashboard' : 'Dairy Dashboard'}
           </h1>
           <Badge variant="green">{dateFilter}</Badge>
+          {roleView === 'admin' && (
+            <>
+              <Badge variant="blue">{activeCompany.name}</Badge>
+              <button
+                onClick={() => openModule('company_onboard', 'companies')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-green-700 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-800 hover:bg-green-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+              >
+                <Building2 className="h-3.5 w-3.5" />
+                Company Onboard
+              </button>
+              <button
+                onClick={() => openModule('manager_onboard', 'managers')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-800"
+              >
+                <UserCog className="h-3.5 w-3.5" />
+                Manager Onboard ({managers.length})
+              </button>
+            </>
+          )}
           {roleView === 'manager' && (
             <>
               <button

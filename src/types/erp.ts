@@ -4,6 +4,8 @@ export type UserRoleView = 'superadmin' | 'admin' | 'manager' | 'user';
 
 export type MainModuleId =
   | 'dashboard'
+  | 'company_onboard'
+  | 'manager_onboard'
   | 'farmer_onboard'
   | 'milk_rate_sheet'
   | 'manager_collection'
@@ -18,6 +20,8 @@ export type MainModuleId =
 
 export type NavPage =
   | 'dashboard'
+  | 'company_onboard'
+  | 'manager_onboard'
   | 'collection'
   | 'onboard'
   | 'rate_sheet'
@@ -54,6 +58,7 @@ export interface BusinessProfile {
 
 export interface Branch {
   id: string;
+  companyId?: string;
   name: string;
   code: string;
   city: string;
@@ -65,8 +70,50 @@ export interface Branch {
   active: boolean;
 }
 
+export interface Company {
+  id: string;
+  code: string;
+  name: string;
+  ownerName: string;
+  phone: string;
+  email: string;
+  city: string;
+  address: string;
+  gstNumber: string;
+  businessType: BusinessProfile['businessType'];
+  plan: BusinessProfile['plan'];
+  logoText: string;
+  active: boolean; // Status 1: Company Active / Inactive
+  setActive: boolean; // Status 2: Set Active (Current running company for system)
+  createdDate: string;
+}
+
+export interface Manager {
+  id: string;
+  code: string;
+  companyId: string;
+  name: string;
+  mobile: string;
+  email: string;
+  branchId: string;
+  designation: 'Center Manager' | 'Branch Manager' | 'Collection Manager' | 'Plant Manager' | 'Operations Manager';
+  shiftAccess: 'Morning' | 'Evening' | 'Both';
+  salaryMonthly: number;
+  aadharMasked?: string;
+  username: string;
+  active: boolean;
+  joinedDate: string;
+  permissions: {
+    farmerOnboard: boolean;
+    milkCollection: boolean;
+    rateSheet: boolean;
+    farmerHistory: boolean;
+  };
+}
+
 export interface Farmer {
   id: string;
+  companyId?: string;
   code: string;
   name: string;
   mobile: string;
@@ -87,6 +134,7 @@ export interface Farmer {
 
 export interface MilkRateConfig {
   id: string;
+  companyId?: string;
   milkType: 'Cow' | 'Buffalo';
   formulaType: 'FAT_SNF_MIX' | 'FAT_ONLY' | 'FLAT_PLUS_BONUS';
   baseRate: number;
@@ -121,6 +169,7 @@ export interface RateHistoryItem {
 
 export interface SavedRateSheet {
   id: string;
+  companyId?: string;
   name: string;
   createdDate: string;
   fatRows: number[];
@@ -133,6 +182,7 @@ export interface SavedRateSheet {
 
 export interface MilkCollection {
   id: string;
+  companyId?: string;
   receiptNo: string;
   date: string;
   time: string;
@@ -155,6 +205,7 @@ export interface MilkCollection {
 
 export interface MilkPurchase {
   id: string;
+  companyId?: string;
   invoiceNo: string;
   date: string;
   supplierName: string;
@@ -173,6 +224,7 @@ export interface MilkPurchase {
 
 export interface Customer {
   id: string;
+  companyId?: string;
   code: string;
   name: string;
   mobile: string;
@@ -191,6 +243,7 @@ export interface Customer {
 
 export interface DeliveryRecord {
   id: string;
+  companyId?: string;
   date: string;
   shift: Shift;
   route: string;
@@ -222,6 +275,7 @@ export type ProductCategory =
 
 export interface DairyProduct {
   id: string;
+  companyId?: string;
   sku: string;
   barcode: string;
   name: string;
@@ -242,6 +296,7 @@ export interface DairyProduct {
 
 export interface StockMovement {
   id: string;
+  companyId?: string;
   dateTime: string;
   itemName: string;
   itemType: 'Raw Milk' | 'Processed Milk' | 'Product';
@@ -255,6 +310,7 @@ export interface StockMovement {
 
 export interface ProcessingBatch {
   id: string;
+  companyId?: string;
   batchNo: string;
   date: string;
   rawMilkType: 'Cow' | 'Buffalo' | 'Mixed';
@@ -282,6 +338,7 @@ export interface PosSaleItem {
 
 export interface PosInvoice {
   id: string;
+  companyId?: string;
   invoiceNo: string;
   dateTime: string;
   customerId?: string;
@@ -301,6 +358,7 @@ export interface PosInvoice {
 
 export interface PaymentTransaction {
   id: string;
+  companyId?: string;
   voucherNo: string;
   date: string;
   partyType: 'Farmer' | 'Customer' | 'Supplier' | 'Employee';
@@ -328,6 +386,7 @@ export type ExpenseCategory =
 
 export interface ExpenseRecord {
   id: string;
+  companyId?: string;
   date: string;
   category: ExpenseCategory;
   title: string;
@@ -340,6 +399,7 @@ export interface ExpenseRecord {
 
 export interface Employee {
   id: string;
+  companyId?: string;
   empCode: string;
   name: string;
   mobile: string;

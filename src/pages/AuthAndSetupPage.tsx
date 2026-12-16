@@ -24,7 +24,12 @@ export const AuthAndSetupPage: React.FC = () => {
   const [loginPass, setLoginPass] = useState('dairy@2026');
   const [forgotSent, setForgotSent] = useState(false);
 
-  const [bizForm, setBizForm] = useState<BusinessProfile>(business);
+  const [bizFormState, setBizFormState] = useState<{ companyId: string; data: BusinessProfile }>({
+    companyId: business.id,
+    data: business,
+  });
+  const bizForm = bizFormState.companyId === business.id ? bizFormState.data : business;
+  const setBizForm = (data: BusinessProfile) => setBizFormState({ companyId: business.id, data });
   const [newBranch, setNewBranch] = useState({ name: '', code: '', city: '', manager: '', phone: '' });
 
   const handleSaveBusiness = (e: React.FormEvent) => {

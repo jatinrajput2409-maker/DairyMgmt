@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Building2,
   Calculator,
   Droplets,
   Factory,
@@ -10,12 +11,15 @@ import {
   Table2,
   Truck,
   UserCheck,
+  UserCog,
   UserPlus,
   Users,
   Wallet,
 } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
 import { ModuleTabsShell } from '../components/ui/ModuleTabsShell';
+import { CompanyOnboardPage } from './CompanyOnboardPage';
+import { ManagerOnboardPage } from './ManagerOnboardPage';
 import { MilkCollectionPage } from './MilkCollectionPage';
 import { ManagerMilkCollectionPage } from './ManagerMilkCollectionPage';
 import { ManagerFarmerHistoryPage } from './ManagerFarmerHistoryPage';
@@ -186,6 +190,32 @@ export const ManagerRateSheetModule: React.FC = () => {
         viewMode={sheetViewMode}
         onViewModeChange={setSheetViewMode}
       />
+    </ModuleTabsShell>
+  );
+};
+
+export const CompanyOnboardModule: React.FC = () => {
+  return (
+    <ModuleTabsShell
+      title="Company Onboard"
+      tabs={[{ id: 'companies', label: 'Companies & Active Status', icon: <Building2 className="h-3.5 w-3.5" /> }]}
+      activeTab="companies"
+      onTabChange={() => {}}
+    >
+      <CompanyOnboardPage />
+    </ModuleTabsShell>
+  );
+};
+
+export const AdminManagerOnboardModule: React.FC = () => {
+  return (
+    <ModuleTabsShell
+      title="Manager Onboard"
+      tabs={[{ id: 'managers', label: 'Managers & Branch Access', icon: <UserCog className="h-3.5 w-3.5" /> }]}
+      activeTab="managers"
+      onTabChange={() => {}}
+    >
+      <ManagerOnboardPage />
     </ModuleTabsShell>
   );
 };
