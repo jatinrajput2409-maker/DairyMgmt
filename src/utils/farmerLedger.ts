@@ -13,8 +13,14 @@ import type {
   UserRoleView,
 } from '../types/erp';
 
-export const roundCurrency = (value: number): number =>
-  Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+import {
+  ALL_PURCHASE_UNITS,
+  inferFarmerCategoryFromProduct,
+  mapDairyUnitToPurchaseUnit,
+  roundCurrency,
+} from './purchaseUnits';
+
+export { roundCurrency };
 
 export const FARMER_PURCHASE_CATEGORIES: FarmerPurchaseCategory[] = [
   'Cattle Feed / Dana',
@@ -25,14 +31,7 @@ export const FARMER_PURCHASE_CATEGORIES: FarmerPurchaseCategory[] = [
   'Custom Products',
 ];
 
-export const FARMER_PURCHASE_UNITS: FarmerPurchaseUnit[] = [
-  'Bag',
-  'KG',
-  'Packet',
-  'Litre',
-  'Bottle',
-  'Unit',
-];
+export const FARMER_PURCHASE_UNITS: FarmerPurchaseUnit[] = ALL_PURCHASE_UNITS;
 
 export const DEFAULT_ROLE_PERMISSIONS: Record<UserRoleView, FarmerLedgerPermissionSet> = {
   superadmin: {
@@ -82,38 +81,20 @@ export const getEffectivePermissions = (
 
 export const mapProductUnitToPurchaseUnit = (
   unit?: DairyProduct['unit']
-): FarmerPurchaseUnit => {
-  if (unit === 'Bag') return 'Bag';
-  if (unit === 'Kg') return 'KG';
-  if (unit === 'Pack' || unit === 'Packet') return 'Packet';
-  if (unit === 'Litre') return 'Litre';
-  if (unit === 'Bottle') return 'Bottle';
-  return 'Unit';
-};
+): FarmerPurchaseUnit => mapDairyUnitToPurchaseUnit(unit);
 
 export const isFeedOrFarmerProduct = (product: DairyProduct): boolean => {
   return (
     product.category === 'Cattle Feed' ||
     product.category === 'Animal Fodder' ||
     product.category === 'Supplements' ||
-    product.category === 'Other'
+    product.category === 'Other' ||
+    Boolean(product.farmerCategory)
   );
 };
 
-export const inferCategoryFromProduct = (product: DairyProduct): FarmerPurchaseCategory => {
-  const n = product.name.toLowerCase();
-  if (n.includes('khal')) return 'Khal';
-  if (product.category === 'Animal Fodder' || n.includes('fodder') || n.includes('silage') || n.includes('bhusa')) {
-    return 'Animal Fodder';
-  }
-  if (product.category === 'Supplements' || n.includes('mineral') || n.includes('calcium') || n.includes('supplement')) {
-    return 'Cattle Supplements';
-  }
-  if (product.category === 'Cattle Feed' || n.includes('dana') || n.includes('feed') || n.includes('pellets')) {
-    return 'Cattle Feed / Dana';
-  }
-  return 'Other Animal Feed Products';
-};
+export const inferCategoryFromProduct = (product: DairyProduct): FarmerPurchaseCategory =>
+  inferFarmerCategoryFromProduct(product);
 
 /**
  * Computes financial summary from saved ledger entries & purchases.

@@ -121,8 +121,13 @@ export const ReportsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3.5 dark:border-slate-800">
-        <h1 className="text-xl font-bold text-slate-900 dark:text-white">Reports & Analytics</h1>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Reports & Analytics</h1>
+          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+            {REPORT_TYPES.length} Reports
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() =>
               exportToExcel(
@@ -149,33 +154,48 @@ export const ReportsPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Report Selector List */}
-        <Card title="Report Directory" className="no-print lg:col-span-4 xl:col-span-3">
-          <div className="space-y-1 max-h-[520px] overflow-y-auto pr-1">
-            {REPORT_TYPES.map((rep) => (
+      {/* Top Report Tabs */}
+      <div className="no-print rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap gap-1.5">
+          {REPORT_TYPES.map((rep) => {
+            const active = selectedReport === rep;
+            return (
               <button
                 key={rep}
+                type="button"
                 onClick={() => setSelectedReport(rep)}
-                className={`w-full rounded-xl px-3 py-2 text-left text-xs font-medium transition-all ${
-                  selectedReport === rep
-                    ? 'bg-green-700 font-semibold text-white'
-                    : 'text-slate-600 hover:bg-green-50 dark:text-slate-300 dark:hover:bg-slate-800'
+                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-all ${
+                  active
+                    ? 'bg-green-700 text-white shadow-xs dark:bg-emerald-700'
+                    : 'bg-slate-50 text-slate-600 hover:bg-green-50 hover:text-green-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-emerald-300'
                 }`}
               >
                 {rep}
               </button>
-            ))}
-          </div>
-        </Card>
+            );
+          })}
+        </div>
+      </div>
 
-        {/* Report Viewer */}
-        <Card
-          title={selectedReport}
-          subtitle={`Date range: ${fromDate} to ${toDate}`}
-          className="lg:col-span-8 xl:col-span-9"
-          action={
-            <div className="no-print flex items-center gap-1.5 text-xs">
+      {/* Full-Width Report Viewer */}
+      <Card
+        title={selectedReport}
+        subtitle={`Date range: ${fromDate} to ${toDate} • ${reportData.rows.length} records`}
+        action={
+          <div className="no-print flex flex-wrap items-center gap-2 text-xs">
+            <select
+              value={selectedReport}
+              onChange={(e) => setSelectedReport(e.target.value as (typeof REPORT_TYPES)[number])}
+              aria-label="Select Report"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              {REPORT_TYPES.map((rep) => (
+                <option key={rep} value={rep}>
+                  {rep}
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center gap-1.5">
               <input
                 type="date"
                 value={fromDate}
@@ -190,34 +210,34 @@ export const ReportsPage: React.FC = () => {
                 className="rounded-lg border border-slate-200 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
               />
             </div>
-          }
-        >
-          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-green-700 uppercase text-white dark:bg-emerald-800 dark:text-white">
-                <tr>
-                  {reportData.headers.map((h) => (
-                    <th key={h} className="px-3.5 py-2.5 font-semibold">
-                      {h}
-                    </th>
+          </div>
+        }
+      >
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-green-700 uppercase text-white dark:bg-emerald-800 dark:text-white">
+              <tr>
+                {reportData.headers.map((h) => (
+                  <th key={h} className="whitespace-nowrap px-3.5 py-2.5 font-semibold">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {reportData.rows.map((row, idx) => (
+                <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  {row.map((cell, ci) => (
+                    <td key={ci} className="whitespace-nowrap px-3.5 py-2.5 text-slate-700 dark:text-slate-200">
+                      {cell}
+                    </td>
                   ))}
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {reportData.rows.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    {row.map((cell, ci) => (
-                      <td key={ci} className="px-3.5 py-2.5 text-slate-700 dark:text-slate-200">
-                        {cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </div>
   );
 };

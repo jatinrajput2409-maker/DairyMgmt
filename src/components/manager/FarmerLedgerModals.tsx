@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
 import { useDairy } from '../../context/DairyContext';
 import { Badge, Modal, formatINR } from '../ui/Common';
 import type {
+  BaseMeasurementUnit,
   DairyProduct,
   Farmer,
   FarmerDeductionCategory,
@@ -24,17 +25,31 @@ import type {
   FarmerPurchaseCategory,
   FarmerPurchasePaymentType,
   FarmerPurchaseUnit,
+  ProductMeasurementType,
 } from '../../types/erp';
 import { TODAY } from '../../data/mockData';
 import {
   FARMER_PURCHASE_CATEGORIES,
-  FARMER_PURCHASE_UNITS,
   computeFarmerSignedBalance,
   inferCategoryFromProduct,
   isFeedOrFarmerProduct,
-  mapProductUnitToPurchaseUnit,
   roundCurrency,
 } from '../../utils/farmerLedger';
+import {
+  BASE_MEASUREMENT_UNITS,
+  PRODUCT_MEASUREMENT_TYPES,
+  calcLineTotal,
+  calculateBaseStockConversion,
+  getAllowedUnitsForProduct,
+  getConfigurableUnitsForProduct,
+  getDefaultPriceForUnit,
+  getProductBaseStock,
+  getProductEffectiveConfig,
+  roundQty,
+  validateProductUnitConfig,
+  validatePurchaseUnitSelection,
+  type ProductUnitConfig,
+} from '../../utils/purchaseUnits';
 
 // 1. Add Farmer Purchase Modal
 const AddFarmerPurchaseForm: React.FC<{
@@ -44,7 +59,7 @@ const AddFarmerPurchaseForm: React.FC<{
 }> = ({ onClose, farmers, initialFarmerId }) => {
   const {
     products,
-    masterUnits,
+    customFarmerProducts,
     centralSettings,
     getEffectivePriceForProduct,
     farmerLedgerEntries,
@@ -55,7 +70,7 @@ const AddFarmerPurchaseForm: React.FC<{
   const [farmerId, setFarmerId] = useState(initialFarmerId || farmers[0]?.id || '');
 
   const selectedFarmer = useMemo(
-    () => farmers.find((f) => f.id === farmerId) || farmers[0],
+    () => farmers.find((f) => f.id === farmerId),
     [farmers, farmerId]
   );
 
@@ -68,50 +83,268 @@ const AddFarmerPurchaseForm: React.FC<{
   }, [products, selectedFarmer]);
 
   const firstProduct = inventoryFeedProducts[0];
+  const firstConfig = firstProduct ? getProductEffectiveConfig(firstProduct) : undefined;
+  const firstAllowedUnits = firstConfig ? getAllowedUnitsForProduct(firstConfig) : (['Bag'] as FarmerPurchaseUnit[]);
 
   const [category, setCategory] = useState<FarmerPurchaseCategory>(() =>
     firstProduct ? inferCategoryFromProduct(firstProduct) : 'Cattle Feed / Dana'
   );
   const [useInventoryItem, setUseInventoryItem] = useState<boolean>(Boolean(firstProduct));
   const [selectedProductId, setSelectedProductId] = useState<string>(firstProduct?.id || '');
+  const [selectedCustomId, setSelectedCustomId] = useState<string>('');
   const [productName, setProductName] = useState<string>(firstProduct?.name || '');
+
+  // Custom product configuration state
+  const [customType, setCustomType] = useState<ProductMeasurementType>('Solid');
+  const [customBaseUnit, setCustomBaseUnit] = useState<BaseMeasurementUnit>('KG');
+  const [customPurchaseUnit, setCustomPurchaseUnit] = useState<FarmerPurchaseUnit>('Bag');
+  const [customAllowedUnits, setCustomAllowedUnits] = useState<FarmerPurchaseUnit[]>(['Bag', 'KG']);
+  const [customPackageSize, setCustomPackageSize] = useState<string>('');
+  const [customPackageSizeUnit, setCustomPackageSizeUnit] = useState<BaseMeasurementUnit>('KG');
+
   const [quantity, setQuantity] = useState('1');
-  const [unit, setUnit] = useState<FarmerPurchaseUnit>(() =>
-    firstProduct ? mapProductUnitToPurchaseUnit(firstProduct.unit) : 'Bag'
-  );
+  const [unit, setUnit] = useState<FarmerPurchaseUnit>(() => firstAllowedUnits[0] || 'Bag');
   const [purchaseDate, setPurchaseDate] = useState(TODAY);
-  const [unitPrice, setUnitPrice] = useState<string>(() =>
-    firstProduct ? String(getEffectivePriceForProduct(firstProduct.id, TODAY)) : ''
-  );
+  const [unitPrice, setUnitPrice] = useState<string>(() => {
+    if (!firstProduct || !firstConfig) return '';
+    const defaultUnit = firstAllowedUnits[0] || 'Bag';
+    const base = firstConfig.unitPrice > 0
+      ? getDefaultPriceForUnit(firstConfig, defaultUnit)
+      : getEffectivePriceForProduct(firstProduct.id, TODAY);
+    return String(base);
+  });
+  const [isPriceManuallyEdited, setIsPriceManuallyEdited] = useState(false);
   const [paymentType, setPaymentType] = useState<FarmerPurchasePaymentType>(
     centralSettings.khata.defaultPurchasePaymentType
   );
   const [remarks, setRemarks] = useState('');
+  const [validationError, setValidationError] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
-  const applyInventoryProduct = (prod: DairyProduct | undefined, targetDate = purchaseDate) => {
-    if (!prod) return;
-    setSelectedProductId(prod.id);
-    setProductName(prod.name);
-    setUnit(mapProductUnitToPurchaseUnit(prod.unit));
-    setUnitPrice(String(getEffectivePriceForProduct(prod.id, targetDate)));
-    setCategory(inferCategoryFromProduct(prod));
+  const submissionTokenRef = useRef<string>('');
+  const refreshSubmissionToken = () => {
+    submissionTokenRef.current = '';
   };
-
-  const unitOptions = useMemo(() => {
-    const activeNames = masterUnits.filter((u) => u.active).map((u) => u.name);
-    const merged = Array.from(new Set([...FARMER_PURCHASE_UNITS, ...activeNames]));
-    return merged;
-  }, [masterUnits]);
 
   const selectedProduct = useMemo(
     () => products.find((p) => p.id === selectedProductId),
     [products, selectedProductId]
   );
 
-  const qtyNum = Math.max(0, parseFloat(quantity) || 0);
-  const priceNum = Math.max(0, parseFloat(unitPrice) || 0);
-  const totalAmount = roundCurrency(qtyNum * priceNum);
+  // Products matching selected category (for category-aware filtering)
+  const categoryFilteredProducts = useMemo(() => {
+    if (!useInventoryItem || category === 'Custom Products') return inventoryFeedProducts;
+    return inventoryFeedProducts.filter((p) => inferCategoryFromProduct(p) === category);
+  }, [inventoryFeedProducts, useInventoryItem, category]);
+
+  const activeConfig: ProductUnitConfig = useMemo(() => {
+    if (useInventoryItem && selectedProduct) {
+      return getProductEffectiveConfig(selectedProduct);
+    }
+    const parsedPkg = customPackageSize.trim() ? parseFloat(customPackageSize) : undefined;
+    return {
+      name: productName || 'Custom Product',
+      productType: customType,
+      baseUnit: customBaseUnit,
+      purchaseUnit: customPurchaseUnit,
+      allowedUnits: customAllowedUnits,
+      packageSize: parsedPkg && parsedPkg > 0 ? parsedPkg : undefined,
+      packageSizeUnit: parsedPkg && parsedPkg > 0 ? customPackageSizeUnit : undefined,
+      unitPrice: parseFloat(unitPrice) || 0,
+    };
+  }, [
+    useInventoryItem,
+    selectedProduct,
+    productName,
+    customType,
+    customBaseUnit,
+    customPurchaseUnit,
+    customAllowedUnits,
+    customPackageSize,
+    customPackageSizeUnit,
+    unitPrice,
+  ]);
+
+  const allowedUnits = useMemo(
+    () => getAllowedUnitsForProduct(activeConfig),
+    [activeConfig]
+  );
+
+  const applyInventoryProduct = (prod: DairyProduct | undefined, syncCategory = true) => {
+    if (!prod) {
+      setSelectedProductId('');
+      setProductName('');
+      return;
+    }
+    const cfg = getProductEffectiveConfig(prod);
+    const units = getAllowedUnitsForProduct(cfg);
+    const defaultUnit = units[0] || cfg.purchaseUnit;
+    const defaultPrice = getDefaultPriceForUnit(cfg, defaultUnit);
+
+    setSelectedProductId(prod.id);
+    setProductName(prod.name);
+    setUnit(defaultUnit);
+    setUnitPrice(String(defaultPrice));
+    setIsPriceManuallyEdited(false);
+    setValidationError('');
+    refreshSubmissionToken();
+    if (syncCategory) {
+      setCategory(inferCategoryFromProduct(prod));
+    }
+  };
+
+  const applySavedCustomProduct = (customId: string) => {
+    setSelectedCustomId(customId);
+    setValidationError('');
+    refreshSubmissionToken();
+    if (!customId) {
+      setProductName('');
+      setUnitPrice('');
+      setIsPriceManuallyEdited(false);
+      return;
+    }
+    const found = customFarmerProducts.find((c) => c.id === customId);
+    if (!found) return;
+    setCategory(found.category);
+    setProductName(found.name);
+    setCustomType(found.productType);
+    setCustomBaseUnit(found.baseUnit);
+    setCustomPurchaseUnit(found.purchaseUnit);
+    setCustomAllowedUnits(found.allowedUnits);
+    setCustomPackageSize(found.packageSize ? String(found.packageSize) : '');
+    setCustomPackageSizeUnit(found.packageSizeUnit || found.baseUnit);
+    const cfg: ProductUnitConfig = {
+      name: found.name,
+      productType: found.productType,
+      baseUnit: found.baseUnit,
+      purchaseUnit: found.purchaseUnit,
+      allowedUnits: found.allowedUnits,
+      packageSize: found.packageSize,
+      packageSizeUnit: found.packageSizeUnit,
+      unitPrice: found.unitPrice,
+    };
+    const units = getAllowedUnitsForProduct(cfg);
+    const defUnit = units[0] || found.purchaseUnit;
+    setUnit(defUnit);
+    setUnitPrice(String(getDefaultPriceForUnit(cfg, defUnit)));
+    setIsPriceManuallyEdited(false);
+  };
+
+  const handleCategoryChange = (nextCategory: FarmerPurchaseCategory) => {
+    setCategory(nextCategory);
+    setValidationError('');
+    refreshSubmissionToken();
+
+    if (nextCategory === 'Custom Products') {
+      setUseInventoryItem(false);
+      setSelectedProductId('');
+      if (!selectedCustomId) {
+        setProductName('');
+        setUnitPrice('');
+      }
+      return;
+    }
+
+    if (useInventoryItem) {
+      const matching = inventoryFeedProducts.filter(
+        (p) => inferCategoryFromProduct(p) === nextCategory
+      );
+      if (matching.length > 0) {
+        const alreadyMatches =
+          selectedProduct && inferCategoryFromProduct(selectedProduct) === nextCategory;
+        if (!alreadyMatches) {
+          applyInventoryProduct(matching[0], false);
+        }
+      } else {
+        setSelectedProductId('');
+        setProductName('');
+        setUnitPrice('');
+      }
+    }
+  };
+
+  const handleUnitChange = (nextUnit: FarmerPurchaseUnit) => {
+    setUnit(nextUnit);
+    setValidationError('');
+    refreshSubmissionToken();
+    if (useInventoryItem && selectedProduct) {
+      const cfg = getProductEffectiveConfig(selectedProduct);
+      const nextDefaultPrice = getDefaultPriceForUnit(cfg, nextUnit);
+      setUnitPrice(String(nextDefaultPrice));
+      setIsPriceManuallyEdited(false);
+    } else if (!useInventoryItem && selectedCustomId) {
+      const found = customFarmerProducts.find((c) => c.id === selectedCustomId);
+      if (found) {
+        const cfg: ProductUnitConfig = {
+          name: found.name,
+          productType: found.productType,
+          baseUnit: found.baseUnit,
+          purchaseUnit: found.purchaseUnit,
+          allowedUnits: found.allowedUnits,
+          packageSize: found.packageSize,
+          packageSizeUnit: found.packageSizeUnit,
+          unitPrice: found.unitPrice,
+        };
+        setUnitPrice(String(getDefaultPriceForUnit(cfg, nextUnit)));
+        setIsPriceManuallyEdited(false);
+      }
+    }
+  };
+
+  const handleCustomTypeChange = (nextType: ProductMeasurementType) => {
+    const nextBase: BaseMeasurementUnit =
+      nextType === 'Liquid' ? 'Litre' : nextType === 'Solid' ? 'KG' : 'Unit';
+    const nextPurchaseUnit: FarmerPurchaseUnit =
+      nextType === 'Liquid'
+        ? 'Bottle'
+        : nextType === 'Solid'
+          ? 'Bag'
+          : nextType === 'Packaged'
+            ? 'Packet'
+            : 'Unit';
+    const nextAllowed: FarmerPurchaseUnit[] =
+      nextType === 'Solid' ? [nextPurchaseUnit, 'KG'] : [nextPurchaseUnit];
+    setCustomType(nextType);
+    setCustomBaseUnit(nextBase);
+    setCustomPurchaseUnit(nextPurchaseUnit);
+    setCustomPackageSizeUnit(nextBase);
+    setCustomAllowedUnits(Array.from(new Set(nextAllowed)));
+    setUnit(nextPurchaseUnit);
+    setValidationError('');
+    refreshSubmissionToken();
+  };
+
+  const toggleCustomAllowedUnit = (u: FarmerPurchaseUnit) => {
+    if (u === customPurchaseUnit) return;
+    setCustomAllowedUnits((prev) =>
+      prev.includes(u) ? prev.filter((x) => x !== u) : [...prev, u]
+    );
+    refreshSubmissionToken();
+  };
+
+  const rawQty = parseFloat(quantity);
+  const rawPrice = parseFloat(unitPrice);
+  const qtyNum = Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 0;
+  const priceNum = Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : 0;
+  const totalAmount = calcLineTotal(qtyNum, priceNum);
+
+  const stockConversion = useMemo(
+    () =>
+      qtyNum > 0
+        ? calculateBaseStockConversion(activeConfig, qtyNum, unit)
+        : undefined,
+    [activeConfig, qtyNum, unit]
+  );
+
+  const currentBaseStock = selectedProduct ? getProductBaseStock(selectedProduct) : 0;
+  const projectedBaseStock =
+    selectedProduct && stockConversion?.valid
+      ? roundQty(currentBaseStock + (stockConversion.convertedBaseQty ?? stockConversion.packageQtyDelta))
+      : currentBaseStock;
+  const projectedPackageStock =
+    selectedProduct && stockConversion?.valid
+      ? roundQty(selectedProduct.stockQty + stockConversion.packageQtyDelta)
+      : selectedProduct?.stockQty ?? 0;
 
   const farmerBal = useMemo(
     () =>
@@ -126,48 +359,134 @@ const AddFarmerPurchaseForm: React.FC<{
       ? roundCurrency(farmerBal.rawBalance - totalAmount)
       : farmerBal.rawBalance;
 
-  const stockInsufficient =
-    useInventoryItem && selectedProduct ? qtyNum > selectedProduct.stockQty : false;
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || !selectedFarmer || qtyNum <= 0 || priceNum <= 0 || totalAmount <= 0) return;
+    if (submitting) return;
+
+    if (!selectedFarmer) {
+      setValidationError('Please select a farmer before saving.');
+      return;
+    }
+
+    if (useInventoryItem && !selectedProduct) {
+      setValidationError('Please select an inventory product (or switch to Custom Product).');
+      return;
+    }
+
+    if (!productName.trim()) {
+      setValidationError('Please enter a product name.');
+      return;
+    }
+
+    if (!Number.isFinite(rawQty) || rawQty <= 0) {
+      setValidationError('Quantity must be greater than zero.');
+      return;
+    }
+
+    if (!Number.isFinite(rawPrice)) {
+      setValidationError('Please enter a valid unit price.');
+      return;
+    }
+    if (rawPrice < 0) {
+      setValidationError('Unit price cannot be negative.');
+      return;
+    }
+    if (rawPrice <= 0 || totalAmount <= 0) {
+      setValidationError('Unit price and total amount must be greater than zero.');
+      return;
+    }
+
+    const unitCheck = validatePurchaseUnitSelection(activeConfig, unit);
+    if (!unitCheck.valid) {
+      setValidationError(unitCheck.error || 'Selected unit is incompatible with this product.');
+      return;
+    }
+
+    if (!useInventoryItem) {
+      const parsedPkg = customPackageSize.trim() ? parseFloat(customPackageSize) : undefined;
+      const cfgCheck = validateProductUnitConfig({
+        name: productName,
+        productType: customType,
+        baseUnit: customBaseUnit,
+        purchaseUnit: customPurchaseUnit,
+        allowedUnits: customAllowedUnits,
+        packageSize: parsedPkg,
+        packageSizeUnit: parsedPkg ? customPackageSizeUnit : undefined,
+        purchasePrice: rawPrice,
+      });
+      if (!cfgCheck.valid) {
+        setValidationError(cfgCheck.error || 'Invalid custom product unit configuration.');
+        return;
+      }
+    }
+
+    const convCheck = calculateBaseStockConversion(activeConfig, rawQty, unit);
+    if (!convCheck.valid) {
+      setValidationError(convCheck.error || 'Incompatible unit conversion.');
+      return;
+    }
+
+    setValidationError('');
     setSubmitting(true);
 
-    const idempotencyKey = `fp-${selectedFarmer.id}-${purchaseDate}-${totalAmount}-${Date.now()}`;
+    if (!submissionTokenRef.current) {
+      submissionTokenRef.current = `fp-tok-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    }
+    const parsedPkg = customPackageSize.trim() ? parseFloat(customPackageSize) : undefined;
     const res = recordFarmerPurchase({
       farmerId: selectedFarmer.id,
       category,
       productId: useInventoryItem && selectedProduct ? selectedProduct.id : undefined,
       productName: productName.trim(),
       isCustomProduct: !useInventoryItem || category === 'Custom Products',
-      quantity: qtyNum,
+      quantity: rawQty,
       unit,
-      unitPrice: priceNum,
+      unitPrice: rawPrice,
       purchaseDate,
       paymentType,
       remarks,
-      idempotencyKey,
+      idempotencyKey: submissionTokenRef.current,
+      customProductConfig: !useInventoryItem
+        ? {
+            name: productName.trim(),
+            category,
+            productType: customType,
+            baseUnit: customBaseUnit,
+            purchaseUnit: customPurchaseUnit,
+            allowedUnits: Array.from(new Set([customPurchaseUnit, ...customAllowedUnits])),
+            packageSize: parsedPkg && parsedPkg > 0 ? parsedPkg : undefined,
+            packageSizeUnit: parsedPkg && parsedPkg > 0 ? customPackageSizeUnit : undefined,
+            unitPrice: rawPrice,
+          }
+        : undefined,
     });
 
     setSubmitting(false);
     if (res.ok) {
       onClose();
+    } else if (res.error) {
+      setValidationError(res.error);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      {/* 1 & 2: Select Farmer + Farmer Payable Balance */}
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-            Farmer Name & ID *
+            Select Farmer (Name & ID) *
           </label>
           <select
             value={farmerId}
-            onChange={(e) => setFarmerId(e.target.value)}
+            onChange={(e) => {
+              setFarmerId(e.target.value);
+              setValidationError('');
+              refreshSubmissionToken();
+            }}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
           >
+            <option value="">-- Select Farmer --</option>
             {farmers.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.code} — {f.name} ({f.village})
@@ -176,27 +495,44 @@ const AddFarmerPurchaseForm: React.FC<{
           </select>
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800/70">
-          <p className="text-slate-500 dark:text-slate-400">Available Milk Balance</p>
+          <p className="text-slate-500 dark:text-slate-400">Farmer Payable Balance</p>
           <p className="mt-0.5 text-base font-extrabold text-amber-700 dark:text-amber-400">
-            {farmerBal.rawBalance >= 0
-              ? `${formatINR(farmerBal.netPayable)} Payable`
-              : `${formatINR(farmerBal.advanceReceivable)} Advance`}
+            {selectedFarmer
+              ? farmerBal.rawBalance >= 0
+                ? `${formatINR(farmerBal.netPayable)} Payable`
+                : `${formatINR(farmerBal.advanceReceivable)} Advance`
+              : 'Select a farmer'}
           </p>
         </div>
       </div>
 
+      {/* 3, 4, 5, 6: Product Category, Inventory/Custom Product, SKU & Available Stock */}
       <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
             <Package className="h-4 w-4 text-green-700 dark:text-emerald-400" />
-            Product Selection
+            Product Selection & Unit Configuration
           </span>
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
             <button
               type="button"
               onClick={() => {
                 setUseInventoryItem(true);
-                if (inventoryFeedProducts[0]) applyInventoryProduct(inventoryFeedProducts[0]);
+                setValidationError('');
+                if (category === 'Custom Products') {
+                  const first = inventoryFeedProducts[0];
+                  if (first) {
+                    setCategory(inferCategoryFromProduct(first));
+                    applyInventoryProduct(first);
+                  } else {
+                    setCategory('Cattle Feed / Dana');
+                  }
+                } else {
+                  const match =
+                    inventoryFeedProducts.find((p) => inferCategoryFromProduct(p) === category) ||
+                    inventoryFeedProducts[0];
+                  if (match) applyInventoryProduct(match);
+                }
               }}
               className={`rounded-lg px-3 py-1 font-semibold ${
                 useInventoryItem ? 'bg-green-700 text-white' : 'text-slate-600 dark:text-slate-300'
@@ -204,32 +540,39 @@ const AddFarmerPurchaseForm: React.FC<{
             >
               From Inventory ({inventoryFeedProducts.length})
             </button>
-              <button
-                type="button"
-                disabled={!centralSettings.inventory.allowCustomProductsInFarmerPurchase}
-                onClick={() => {
-                  setUseInventoryItem(false);
-                  setSelectedProductId('');
-                  setProductName('');
+            <button
+              type="button"
+              disabled={!centralSettings.inventory.allowCustomProductsInFarmerPurchase}
+              onClick={() => {
+                setUseInventoryItem(false);
+                setSelectedProductId('');
+                setSelectedCustomId('');
+                setProductName('');
+                setUnitPrice('');
+                setIsPriceManuallyEdited(false);
+                setValidationError('');
+                refreshSubmissionToken();
+                if (category !== 'Custom Products') {
                   setCategory('Custom Products');
-                }}
-                className={`rounded-lg px-3 py-1 font-semibold disabled:opacity-40 ${
-                  !useInventoryItem ? 'bg-green-700 text-white' : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                Custom Product
-              </button>
+                }
+              }}
+              className={`rounded-lg px-3 py-1 font-semibold disabled:opacity-40 ${
+                !useInventoryItem ? 'bg-green-700 text-white' : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Custom Product {customFarmerProducts.length > 0 ? `(${customFarmerProducts.length})` : ''}
+            </button>
           </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Category *
+              Product Category *
             </label>
             <select
               value={category}
-              onChange={(e) => setCategory(e.target.value as FarmerPurchaseCategory)}
+              onChange={(e) => handleCategoryChange(e.target.value as FarmerPurchaseCategory)}
               className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-900"
             >
               {FARMER_PURCHASE_CATEGORIES.map((c) => (
@@ -243,7 +586,7 @@ const AddFarmerPurchaseForm: React.FC<{
           {useInventoryItem ? (
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Inventory Feed / Product *
+                Select Inventory Product *
               </label>
               <select
                 value={selectedProductId}
@@ -253,45 +596,245 @@ const AddFarmerPurchaseForm: React.FC<{
                 }}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-900"
               >
-                {inventoryFeedProducts.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} — ₹{getEffectivePriceForProduct(p.id, purchaseDate)}/{p.unit} (Stock: {p.stockQty})
-                  </option>
-                ))}
+                <option value="">-- Select Product --</option>
+                {(categoryFilteredProducts.length > 0
+                  ? categoryFilteredProducts
+                  : inventoryFeedProducts
+                ).map((p) => {
+                  const cfg = getProductEffectiveConfig(p);
+                  const displayPrice =
+                    cfg.unitPrice > 0 ? cfg.unitPrice : getEffectivePriceForProduct(p.id, purchaseDate);
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — ₹{displayPrice}/{cfg.purchaseUnit} (Stock: {p.stockQty} {p.unit})
+                    </option>
+                  );
+                })}
               </select>
+              {categoryFilteredProducts.length === 0 && (
+                <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                  No products specifically tagged under "{category}" — showing all feed products or switch to Custom Product.
+                </p>
+              )}
             </div>
           ) : (
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Product Name *
+                Saved Custom Product (or Create New)
               </label>
-              <input
-                type="text"
-                required
-                value={productName}
-                onChange={(e) => setProductName(e.target.value)}
-                placeholder="e.g. Mustard Khal, Mineral Mix, Rope..."
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-900"
-              />
+              <select
+                value={selectedCustomId}
+                onChange={(e) => applySavedCustomProduct(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-900"
+              >
+                <option value="">+ New Custom Product Configuration</option>
+                {customFarmerProducts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.productType}) — ₹{c.unitPrice}/{c.purchaseUnit}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
         </div>
 
+        {/* Custom Product Configuration Panel */}
+        {!useInventoryItem && (
+          <div className="grid gap-3 rounded-xl border border-emerald-200/80 bg-white p-3 sm:grid-cols-3 dark:border-emerald-900 dark:bg-slate-900">
+            <div className="sm:col-span-2">
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Custom Product Name *
+              </label>
+              <input
+                type="text"
+                value={productName}
+                onChange={(e) => {
+                  setProductName(e.target.value);
+                  setValidationError('');
+                  refreshSubmissionToken();
+                }}
+                placeholder="e.g. Mustard Khal, Liquid Mineral Mix, Rope..."
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Product Type *
+              </label>
+              <select
+                value={customType}
+                onChange={(e) => handleCustomTypeChange(e.target.value as ProductMeasurementType)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
+              >
+                {PRODUCT_MEASUREMENT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Measurement Unit *
+              </label>
+              <select
+                value={customBaseUnit}
+                onChange={(e) => {
+                  const nextBase = e.target.value as BaseMeasurementUnit;
+                  setCustomBaseUnit(nextBase);
+                  setCustomPackageSizeUnit(nextBase);
+                  refreshSubmissionToken();
+                }}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
+              >
+                {BASE_MEASUREMENT_UNITS.filter((bu) => {
+                  if (customType === 'Liquid' && bu === 'KG') return false;
+                  if (customType === 'Solid' && bu === 'Litre') return false;
+                  return true;
+                }).map((bu) => (
+                  <option key={bu} value={bu}>
+                    {bu}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Purchase Unit *
+              </label>
+              <select
+                value={customPurchaseUnit}
+                onChange={(e) => {
+                  const nextU = e.target.value as FarmerPurchaseUnit;
+                  setCustomPurchaseUnit(nextU);
+                  setCustomAllowedUnits((prev) =>
+                    prev.includes(nextU) ? prev : [nextU, ...prev]
+                  );
+                  setUnit(nextU);
+                  refreshSubmissionToken();
+                }}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
+              >
+                {getConfigurableUnitsForProduct(
+                  customType,
+                  customBaseUnit,
+                  customPackageSizeUnit
+                ).map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Package Size (Optional)
+              </label>
+              <div className="mt-1 flex gap-1.5">
+                <input
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  value={customPackageSize}
+                  onChange={(e) => {
+                    setCustomPackageSize(e.target.value);
+                    refreshSubmissionToken();
+                  }}
+                  placeholder="e.g. 50"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-sm outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
+                />
+                <select
+                  value={customPackageSizeUnit}
+                  onChange={(e) =>
+                    setCustomPackageSizeUnit(e.target.value as BaseMeasurementUnit)
+                  }
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
+                >
+                  {BASE_MEASUREMENT_UNITS.filter((bu) => {
+                    if (customType === 'Liquid' && bu === 'KG') return false;
+                    if (customType === 'Solid' && bu === 'Litre') return false;
+                    return true;
+                  }).map((bu) => (
+                    <option key={bu} value={bu}>
+                      {bu}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="sm:col-span-3">
+              <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                Allowed Units for this Custom Product (saved for future purchases)
+              </label>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {getConfigurableUnitsForProduct(
+                  customType,
+                  customBaseUnit,
+                  customPackageSizeUnit
+                ).map((u) => {
+                  const checked = customAllowedUnits.includes(u);
+                  return (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => toggleCustomAllowedUnit(u)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        checked
+                          ? 'border-green-600 bg-green-700 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {u}
+                      {u === customPurchaseUnit ? ' (Default)' : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 5 & 6: Product SKU, Package Size & Available Stock Info Strip */}
         {useInventoryItem && selectedProduct && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-xs dark:border-emerald-900 dark:bg-emerald-950/30">
-            <span>
-              SKU: <strong className="font-mono">{selectedProduct.sku}</strong> • Available Stock:{' '}
-              <strong className={stockInsufficient ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-300'}>
+          <div className="grid gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-2.5 text-xs sm:grid-cols-3 dark:border-emerald-900 dark:bg-emerald-950/30">
+            <div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">Product SKU & Type</span>
+              <p className="font-semibold text-slate-900 dark:text-white">
+                <span className="font-mono">{selectedProduct.sku}</span> • {activeConfig.productType}
+                {activeConfig.packageSize
+                  ? ` (${activeConfig.packageSize} ${activeConfig.packageSizeUnit}/${activeConfig.purchaseUnit})`
+                  : ''}
+              </p>
+            </div>
+            <div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">Available Stock</span>
+              <p className="font-bold text-emerald-700 dark:text-emerald-300">
                 {selectedProduct.stockQty} {selectedProduct.unit}
-              </strong>
-            </span>
-            <Badge variant={stockInsufficient ? 'red' : 'green'}>
-              {stockInsufficient ? 'Insufficient Stock' : 'Stock Auto-Deducted on Save'}
-            </Badge>
+                {activeConfig.packageSize && activeConfig.purchaseUnit !== activeConfig.baseUnit
+                  ? ` (${currentBaseStock.toLocaleString('en-IN')} ${activeConfig.baseUnit})`
+                  : ''}
+              </p>
+            </div>
+            <div className="sm:text-right">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">Stock After Purchase</span>
+              <p className="font-bold text-green-800 dark:text-emerald-300">
+                {stockConversion?.valid && qtyNum > 0 ? (
+                  <>
+                    {projectedPackageStock} {selectedProduct.unit}
+                    {stockConversion.convertedBaseQty && stockConversion.convertedBaseUnit
+                      ? ` (+${stockConversion.convertedBaseQty} ${stockConversion.convertedBaseUnit} → ${projectedBaseStock.toLocaleString('en-IN')} ${stockConversion.convertedBaseUnit})`
+                      : ''}
+                  </>
+                ) : (
+                  'Enter quantity'
+                )}
+              </p>
+            </div>
           </div>
         )}
       </div>
 
+      {/* 7, 8, 9, 11: Quantity, Smart Unit, Price Per Unit (₹), Purchase Date */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div>
           <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -303,18 +846,24 @@ const AddFarmerPurchaseForm: React.FC<{
             min="0.01"
             step="any"
             value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
+            onChange={(e) => {
+              setQuantity(e.target.value);
+              setValidationError('');
+              refreshSubmissionToken();
+            }}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
           />
         </div>
         <div>
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Unit *</label>
+          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Unit * <span className="text-[10px] text-emerald-700 dark:text-emerald-400">({activeConfig.productType})</span>
+          </label>
           <select
             value={unit}
-            onChange={(e) => setUnit(e.target.value as FarmerPurchaseUnit)}
-            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
+            onChange={(e) => handleUnitChange(e.target.value as FarmerPurchaseUnit)}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
           >
-            {unitOptions.map((u) => (
+            {allowedUnits.map((u) => (
               <option key={u} value={u}>
                 {u}
               </option>
@@ -322,16 +871,36 @@ const AddFarmerPurchaseForm: React.FC<{
           </select>
         </div>
         <div>
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-            Unit Price (₹) *
-          </label>
+          <div className="flex items-center justify-between gap-1">
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Price Per Unit (₹) *
+            </label>
+            {isPriceManuallyEdited && useInventoryItem && selectedProduct && (
+              <button
+                type="button"
+                onClick={() => {
+                  const cfg = getProductEffectiveConfig(selectedProduct);
+                  setUnitPrice(String(getDefaultPriceForUnit(cfg, unit)));
+                  setIsPriceManuallyEdited(false);
+                }}
+                className="text-[10px] font-bold text-emerald-700 underline hover:text-emerald-800 dark:text-emerald-400"
+              >
+                Reset
+              </button>
+            )}
+          </div>
           <input
             type="number"
             required
             min="0.01"
-            step="any"
+            step="0.01"
             value={unitPrice}
-            onChange={(e) => setUnitPrice(e.target.value)}
+            onChange={(e) => {
+              setUnitPrice(e.target.value);
+              setIsPriceManuallyEdited(true);
+              setValidationError('');
+              refreshSubmissionToken();
+            }}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
           />
         </div>
@@ -344,17 +913,53 @@ const AddFarmerPurchaseForm: React.FC<{
             required
             value={purchaseDate}
             onChange={(e) => {
-              const nextDate = e.target.value;
-              setPurchaseDate(nextDate);
-              if (useInventoryItem && selectedProduct) {
-                setUnitPrice(String(getEffectivePriceForProduct(selectedProduct.id, nextDate)));
-              }
+              setPurchaseDate(e.target.value);
+              refreshSubmissionToken();
             }}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800"
           />
         </div>
       </div>
 
+      {/* 10: Real-time Automatic Total Purchase Amount (₹) Summary */}
+      <div className="grid gap-3 rounded-2xl border-2 border-emerald-200 bg-emerald-50/60 p-3.5 sm:grid-cols-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+        <div>
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Quantity & Unit</p>
+          <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white">
+            {qtyNum > 0 ? `${qtyNum} ${unit}` : `0 ${unit}`}
+          </p>
+        </div>
+        <div>
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Price Per {unit}</p>
+          <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white">
+            {formatINR(priceNum)}
+          </p>
+        </div>
+        <div>
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Inventory Addition</p>
+          <p className="mt-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+            {useInventoryItem && selectedProduct
+              ? stockConversion?.valid && stockConversion.convertedBaseQty
+                ? `+${stockConversion.convertedBaseQty} ${stockConversion.convertedBaseUnit}`
+                : qtyNum > 0
+                  ? `+${qtyNum} ${unit}`
+                  : '—'
+              : stockConversion?.valid && stockConversion.convertedBaseQty
+                ? `${stockConversion.convertedBaseQty} ${stockConversion.convertedBaseUnit} (Custom)`
+                : 'Custom Item'}
+          </p>
+        </div>
+        <div className="sm:text-right">
+          <label className="text-[11px] font-bold uppercase tracking-wide text-green-800 dark:text-emerald-300">
+            Total Purchase Amount (₹)
+          </label>
+          <p className="mt-0.5 text-xl font-extrabold text-green-800 dark:text-emerald-300">
+            {formatINR(totalAmount)}
+          </p>
+        </div>
+      </div>
+
+      {/* 12: Payment Type */}
       <div>
         <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
           Payment Type *
@@ -389,7 +994,10 @@ const AddFarmerPurchaseForm: React.FC<{
               <button
                 key={opt.type}
                 type="button"
-                onClick={() => setPaymentType(opt.type)}
+                onClick={() => {
+                  setPaymentType(opt.type);
+                  refreshSubmissionToken();
+                }}
                 className={`rounded-xl border p-2.5 text-left transition ${
                   active
                     ? 'border-green-600 bg-green-50/90 dark:border-emerald-500 dark:bg-emerald-950/40'
@@ -420,17 +1028,17 @@ const AddFarmerPurchaseForm: React.FC<{
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-800/60">
+      <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/60">
         <div>
-          <p className="text-slate-500 dark:text-slate-400">Total Purchase Amount</p>
-          <p className="mt-0.5 text-lg font-extrabold text-rose-600 dark:text-rose-400">
-            {formatINR(totalAmount)}
+          <p className="text-slate-500 dark:text-slate-400">Formula Breakdown</p>
+          <p className="mt-0.5 font-bold text-slate-800 dark:text-slate-200">
+            {qtyNum} {unit} × {formatINR(priceNum)} = {formatINR(totalAmount)}
           </p>
         </div>
         <div className="text-right">
           <p className="text-slate-500 dark:text-slate-400">Balance After Purchase</p>
           <p
-            className={`mt-0.5 text-base font-extrabold ${
+            className={`mt-0.5 text-sm font-extrabold ${
               projectedBalance < 0
                 ? 'text-rose-600 dark:text-rose-400'
                 : projectedBalance > 0
@@ -445,6 +1053,16 @@ const AddFarmerPurchaseForm: React.FC<{
         </div>
       </div>
 
+      {validationError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>{validationError}</span>
+        </div>
+      )}
+
       <div className="flex flex-wrap justify-end gap-2 pt-1">
         <button
           type="button"
@@ -455,11 +1073,11 @@ const AddFarmerPurchaseForm: React.FC<{
         </button>
         <button
           type="submit"
-          disabled={submitting || stockInsufficient || totalAmount <= 0 || !productName.trim()}
+          disabled={submitting}
           className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-5 py-2 text-xs font-bold text-white hover:bg-green-800 disabled:opacity-50"
         >
           <ShoppingBag className="h-4 w-4" />
-          Save Farmer Purchase
+          {submitting ? 'Saving...' : 'Save Purchase'}
         </button>
       </div>
     </form>
@@ -1176,8 +1794,12 @@ const LedgerDetailContent: React.FC<{
         {linkedPurchase && (
           <p className="text-slate-500">
             <strong>Purchase Info:</strong> {linkedPurchase.category} • {linkedPurchase.quantity}{' '}
-            {linkedPurchase.unit} @ {formatINR(linkedPurchase.unitPrice)} • Stock Deducted:{' '}
-            {linkedPurchase.stockDeducted ? 'Yes' : 'No (Custom)'}
+            {linkedPurchase.unit} @ {formatINR(linkedPurchase.unitPrice)} • Inventory:{' '}
+            {linkedPurchase.stockAdded
+              ? `+${linkedPurchase.baseQtyAdded ?? linkedPurchase.quantity} ${linkedPurchase.baseUnitAdded ?? linkedPurchase.unit} Added`
+              : linkedPurchase.stockDeducted
+                ? 'Legacy Linked'
+                : 'Custom Item'}
           </p>
         )}
         {linkedPayment && (

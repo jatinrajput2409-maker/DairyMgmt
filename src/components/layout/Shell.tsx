@@ -101,7 +101,7 @@ const SIDEBAR_MODULES: SidebarModule[] = [
   {
     id: 'reports',
     icon: <BarChart3 className="h-4 w-4" />,
-    roles: ['superadmin', 'admin'],
+    roles: ['superadmin', 'admin', 'manager'],
   },
   {
     id: 'setup',
@@ -468,7 +468,10 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
         {/* Mobile Bottom Navigation for Manager */}
         {roleView === 'manager' && (
-          <nav className="no-print fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-slate-900/95">
+          <nav
+            style={{ gridTemplateColumns: `repeat(${visibleModules.length}, minmax(0, 1fr))` }}
+            className="no-print fixed bottom-0 left-0 right-0 z-30 grid border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-slate-900/95"
+          >
             {visibleModules.map((mod) => {
               const active = activeModule === mod.id;
               return (

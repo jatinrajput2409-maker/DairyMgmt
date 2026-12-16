@@ -1588,7 +1588,7 @@ export const ManagerFarmerHistoryPage: React.FC = () => {
                 'Unit Price ₹',
                 'Total ₹',
                 'Payment Type',
-                'Stock Deducted',
+                'Inventory Update',
                 'Status',
               ],
               getRows: (rows) =>
@@ -1602,7 +1602,11 @@ export const ManagerFarmerHistoryPage: React.FC = () => {
                   r.unitPrice,
                   r.totalAmount,
                   r.paymentType,
-                  r.stockDeducted ? 'Yes' : 'No',
+                  r.stockAdded
+                    ? `+${r.baseQtyAdded ?? r.quantity} ${r.baseUnitAdded ?? r.unit}`
+                    : r.stockDeducted
+                      ? 'Legacy Linked'
+                      : 'Custom',
                   r.status,
                 ]),
             }}
@@ -1628,7 +1632,12 @@ export const ManagerFarmerHistoryPage: React.FC = () => {
                       {p.productName}
                     </p>
                     <p className="text-[11px] text-slate-400">
-                      {p.category} • {p.stockDeducted ? 'Inventory Linked' : 'Custom Item'}
+                      {p.category} •{' '}
+                      {p.stockAdded
+                        ? `Stock +${p.baseQtyAdded ?? p.quantity} ${p.baseUnitAdded ?? p.unit}`
+                        : p.stockDeducted
+                          ? 'Inventory Linked'
+                          : 'Custom Item'}
                     </p>
                   </div>
                 ),
@@ -1642,6 +1651,11 @@ export const ManagerFarmerHistoryPage: React.FC = () => {
                     <span className="font-bold">
                       {p.quantity} {p.unit}
                     </span>
+                    {p.baseQtyAdded && p.baseUnitAdded && p.baseUnitAdded !== p.unit && (
+                      <p className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        +{p.baseQtyAdded} {p.baseUnitAdded}
+                      </p>
+                    )}
                     <p className="text-[11px] text-slate-400">@ {formatINR(p.unitPrice)}</p>
                   </div>
                 ),
