@@ -15,9 +15,14 @@ import { useDairy } from '../context/DairyContext';
 import { Badge, Card, Modal, PrintPreviewHeader, formatINR } from '../components/ui/Common';
 import type { DairyProduct, PaymentMode, PosInvoice, PosSaleItem, ProductCategory } from '../types/erp';
 
+import { TODAY } from '../data/mockData';
+
 export const PosBillingPage: React.FC = () => {
   const {
     products,
+    productCategories,
+    centralSettings,
+    getEffectivePriceForProduct,
     customers,
     posInvoices,
     selectedBranchId,
@@ -37,11 +42,14 @@ export const PosBillingPage: React.FC = () => {
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
   const [paidAmountInput, setPaidAmountInput] = useState<string>('');
   const [invoiceModal, setInvoiceModal] = useState<PosInvoice | null>(null);
-  const [printFormat, setPrintFormat] = useState<'thermal' | 'a4'>('thermal');
+  const [printFormat, setPrintFormat] = useState<'thermal' | 'a4'>(
+    centralSettings.invoice.defaultPrintFormat
+  );
 
   const availableProducts = useMemo(
     () =>
       products.filter((p) => {
+        if (p.status === 'Inactive') return false;
         if (selectedBranchId !== 'ALL' && p.branchId !== selectedBranchId) return false;
         if (category !== 'ALL' && p.category !== category) return false;
         if (
@@ -55,24 +63,21 @@ export const PosBillingPage: React.FC = () => {
     [products, selectedBranchId, category, search]
   );
 
-  const categories: ('ALL' | ProductCategory)[] = [
-    'ALL',
-    'Milk',
-    'Curd',
-    'Paneer',
-    'Ghee',
-    'Butter',
-    'Cheese',
-    'Buttermilk',
-    'Cream',
-    'Flavoured Milk',
-  ];
+  const categories = useMemo(
+    () => [
+      'ALL',
+      ...productCategories.filter((c) => c.active).map((c) => c.name),
+    ],
+    [productCategories]
+  );
 
   const addToCart = (prod: DairyProduct) => {
     if (prod.stockQty <= 0) {
       notify('Out of Stock', `${prod.name} has zero stock in inventory.`, 'warning');
       return;
     }
+    const effectivePrice = getEffectivePriceForProduct(prod.id, TODAY);
+    const effectiveGst = centralSettings.tax.gstEnabled ? prod.gstRate : 0;
     setCart((prev) => {
       const existing = prev.find((i) => i.productId === prod.id);
       if (existing) {
@@ -88,9 +93,9 @@ export const PosBillingPage: React.FC = () => {
           productId: prod.id,
           name: prod.name,
           qty: 1,
-          unitPrice: prod.sellingPrice,
-          gstRate: prod.gstRate,
-          lineTotal: prod.sellingPrice,
+          unitPrice: effectivePrice,
+          gstRate: effectiveGst,
+          lineTotal: effectivePrice,
         },
       ];
     });

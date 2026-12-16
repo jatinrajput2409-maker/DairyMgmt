@@ -6,13 +6,14 @@ import type { MilkPurchase, MilkType } from '../types/erp';
 import { TODAY } from '../data/mockData';
 
 export const MilkPurchasePage: React.FC = () => {
-  const { purchases, addPurchase, branches, selectedBranchId } = useDairy();
+  const { purchases, addPurchase, branches, selectedBranchId, suppliers } = useDairy();
   const [modalOpen, setModalOpen] = useState(false);
   const [invoiceModal, setInvoiceModal] = useState<MilkPurchase | null>(null);
+  const activeSuppliers = suppliers.filter((s) => s.active);
 
   const [form, setForm] = useState({
     date: TODAY,
-    supplierName: '',
+    supplierName: activeSuppliers[0]?.name || '',
     supplierType: 'Chilling Center' as MilkPurchase['supplierType'],
     milkType: 'Buffalo' as MilkType,
     quantityL: 250,
@@ -136,13 +137,42 @@ export const MilkPurchasePage: React.FC = () => {
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Record Bulk Milk Purchase">
         <form onSubmit={handleCreate} className="grid gap-3.5 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className="text-xs font-medium text-slate-500">Supplier / Chilling Center Name *</label>
-            <input
-              required
-              value={form.supplierName}
-              onChange={(e) => setForm({ ...form, supplierName: e.target.value })}
-              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-            />
+            <label className="text-xs font-medium text-slate-500">Supplier / Chilling Center *</label>
+            <div className="mt-1 grid gap-2 sm:grid-cols-2">
+              <select
+                value={activeSuppliers.some((s) => s.name === form.supplierName) ? form.supplierName : '__CUSTOM__'}
+                onChange={(e) => {
+                  const sup = activeSuppliers.find((s) => s.name === e.target.value);
+                  if (sup) {
+                    setForm({
+                      ...form,
+                      supplierName: sup.name,
+                      supplierType:
+                        sup.supplierType === 'Feed & Input Vendor'
+                          ? 'Chilling Center'
+                          : sup.supplierType,
+                    });
+                  } else {
+                    setForm({ ...form, supplierName: '' });
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              >
+                {activeSuppliers.map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {s.code} — {s.name}
+                  </option>
+                ))}
+                <option value="__CUSTOM__">Custom Supplier Name...</option>
+              </select>
+              <input
+                required
+                value={form.supplierName}
+                onChange={(e) => setForm({ ...form, supplierName: e.target.value })}
+                placeholder="Supplier Name"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              />
+            </div>
           </div>
           <div>
             <label className="text-xs font-medium text-slate-500">Supplier Type</label>

@@ -10,6 +10,7 @@ export type MainModuleId =
   | 'milk_rate_sheet'
   | 'manager_collection'
   | 'farmer_history'
+  | 'manager_settings'
   | 'procurement'
   | 'sales'
   | 'inventory_plant'
@@ -261,17 +262,11 @@ export interface DeliveryRecord {
   branchId: string;
 }
 
-export type ProductCategory =
-  | 'Milk'
-  | 'Curd'
-  | 'Paneer'
-  | 'Ghee'
-  | 'Butter'
-  | 'Cheese'
-  | 'Buttermilk'
-  | 'Cream'
-  | 'Flavoured Milk'
-  | 'Other';
+export type ProductCategory = string;
+
+export type ProductMeasurementType = 'Solid' | 'Liquid' | 'Packaged' | 'Other';
+
+export type BaseMeasurementUnit = 'KG' | 'Litre' | 'Unit';
 
 export interface DairyProduct {
   id: string;
@@ -280,7 +275,7 @@ export interface DairyProduct {
   barcode: string;
   name: string;
   category: ProductCategory;
-  unit: 'Litre' | 'Kg' | 'Pack' | 'Bottle' | 'Cup';
+  unit: 'Litre' | 'Kg' | 'Pack' | 'Bottle' | 'Cup' | 'Bag' | 'Packet' | 'Can' | 'Unit' | (string & {});
   packSize: string;
   purchasePrice: number;
   sellingPrice: number;
@@ -292,6 +287,15 @@ export interface DairyProduct {
   status: 'Active' | 'Low Stock' | 'Inactive';
   branchId: string;
   colorTag: string;
+  // Product-based unit & packaging configuration
+  productType?: ProductMeasurementType;
+  baseUnit?: BaseMeasurementUnit;
+  purchaseUnit?: FarmerPurchaseUnit;
+  allowedPurchaseUnits?: FarmerPurchaseUnit[];
+  packageSize?: number;
+  packageSizeUnit?: BaseMeasurementUnit;
+  baseStockQty?: number;
+  farmerCategory?: FarmerPurchaseCategory;
 }
 
 export interface StockMovement {
@@ -302,7 +306,18 @@ export interface StockMovement {
   itemType: 'Raw Milk' | 'Processed Milk' | 'Product';
   changeQty: number;
   unit: string;
-  reason: 'Collection' | 'Purchase' | 'POS Sale' | 'Delivery' | 'Processing Input' | 'Processing Output' | 'Wastage / Spoilage' | 'Branch Transfer' | 'Physical Adjustment';
+  reason:
+    | 'Collection'
+    | 'Purchase'
+    | 'POS Sale'
+    | 'Delivery'
+    | 'Processing Input'
+    | 'Processing Output'
+    | 'Wastage / Spoilage'
+    | 'Branch Transfer'
+    | 'Physical Adjustment'
+    | 'Farmer Purchase'
+    | 'Farmer Purchase Reversal';
   referenceNo: string;
   branchId: string;
   performedBy: string;
@@ -453,4 +468,337 @@ export interface AppNotification {
   time: string;
   read: boolean;
   targetPage: NavPage;
+}
+
+// --- Advanced Farmer Payment, Khata & Deduction Management Types ---
+
+export type FarmerPurchaseCategory =
+  | 'Cattle Feed / Dana'
+  | 'Khal'
+  | 'Animal Fodder'
+  | 'Cattle Supplements'
+  | 'Other Animal Feed Products'
+  | 'Custom Products';
+
+export type FarmerPurchaseUnit = 'Bag' | 'KG' | 'Packet' | 'Litre' | 'Bottle' | 'Can' | 'Unit';
+
+export interface CustomProductConfig {
+  id: string;
+  name: string;
+  category: FarmerPurchaseCategory;
+  productType: ProductMeasurementType;
+  baseUnit: BaseMeasurementUnit;
+  purchaseUnit: FarmerPurchaseUnit;
+  allowedUnits: FarmerPurchaseUnit[];
+  packageSize?: number;
+  packageSizeUnit?: BaseMeasurementUnit;
+  unitPrice: number;
+  updatedAt: string;
+}
+
+export type FarmerPurchasePaymentType =
+  | 'Deduct From Farmer Milk Balance'
+  | 'Cash Payment'
+  | 'UPI Payment'
+  | 'Credit / Pending';
+
+export interface FarmerPurchase {
+  id: string;
+  purchaseNo: string;
+  farmerId: string;
+  farmerName: string;
+  farmerCode: string;
+  branchId: string;
+  category: FarmerPurchaseCategory;
+  productId?: string;
+  productName: string;
+  isCustomProduct: boolean;
+  quantity: number;
+  unit: FarmerPurchaseUnit;
+  unitPrice: number;
+  totalAmount: number;
+  purchaseDate: string;
+  createdAt: string;
+  paymentType: FarmerPurchasePaymentType;
+  deductedFromBalance: boolean;
+  creditSettled: boolean;
+  settledDate?: string;
+  settledMethod?: 'Cash' | 'UPI' | 'Bank Transfer' | 'Deduct From Farmer Milk Balance';
+  settledReference?: string;
+  stockDeducted: boolean;
+  stockAdded?: boolean;
+  baseQtyAdded?: number;
+  baseUnitAdded?: BaseMeasurementUnit;
+  packageQtyAdded?: number;
+  packageSizeSnapshot?: number;
+  packageSizeUnitSnapshot?: BaseMeasurementUnit;
+  stockRestored?: boolean;
+  remarks: string;
+  addedBy: string;
+  status: 'Active' | 'Reversed';
+  idempotencyKey?: string;
+}
+
+export type FarmerPaymentMethod = 'Cash' | 'UPI' | 'Bank Transfer';
+
+export interface FarmerPaymentRecord {
+  id: string;
+  receiptNo: string;
+  voucherNo: string;
+  farmerId: string;
+  farmerName: string;
+  farmerCode: string;
+  branchId: string;
+  amount: number;
+  paymentDate: string;
+  createdAt: string;
+  method: FarmerPaymentMethod;
+  reference: string;
+  remarks: string;
+  addedBy: string;
+  previousBalance: number;
+  remainingBalance: number;
+  status: 'Active' | 'Reversed';
+  idempotencyKey?: string;
+}
+
+export type FarmerDeductionCategory =
+  | 'Veterinary'
+  | 'Loan / EMI'
+  | 'Transport'
+  | 'Equipment / Can'
+  | 'Penalty'
+  | 'Other';
+
+export interface FarmerDeduction {
+  id: string;
+  deductionNo: string;
+  farmerId: string;
+  farmerName: string;
+  farmerCode: string;
+  branchId: string;
+  entryKind: 'Other Deduction' | 'Refund' | 'Adjustment';
+  adjustmentDirection?: 'Credit' | 'Debit';
+  category: FarmerDeductionCategory;
+  title: string;
+  amount: number;
+  date: string;
+  createdAt: string;
+  remarks: string;
+  addedBy: string;
+  status: 'Active' | 'Reversed';
+  idempotencyKey?: string;
+}
+
+export type FarmerLedgerTransactionType =
+  | 'Milk Earnings'
+  | 'Farmer Payment'
+  | 'Feed Purchase'
+  | 'Product Purchase'
+  | 'Other Deduction'
+  | 'Refund'
+  | 'Adjustment';
+
+export type FarmerLedgerSourceType =
+  | 'Collection'
+  | 'Purchase'
+  | 'Purchase Settlement'
+  | 'Payment'
+  | 'Deduction'
+  | 'Opening'
+  | 'Reversal';
+
+export interface FarmerLedgerEntry {
+  id: string;
+  transactionId: string;
+  farmerId: string;
+  farmerName: string;
+  farmerCode: string;
+  branchId: string;
+  date: string;
+  time: string;
+  dateTime: string;
+  description: string;
+  transactionType: FarmerLedgerTransactionType;
+  creditAmount: number;
+  debitAmount: number;
+  affectsBalance: boolean;
+  paymentMethod: string;
+  referenceNo: string;
+  sourceType: FarmerLedgerSourceType;
+  sourceId: string;
+  reversedByEntryId?: string;
+  reversesEntryId?: string;
+  status: 'Active' | 'Reversed';
+  remarks?: string;
+  addedBy: string;
+  addedByRole: UserRoleView;
+  idempotencyKey?: string;
+}
+
+export interface FarmerLedgerEntryWithBalance extends FarmerLedgerEntry {
+  runningBalance: number;
+}
+
+export interface FarmerFinancialSummary {
+  totalMilkEarnings: number;
+  totalPaymentsMade: number;
+  totalPurchases: number;
+  balanceDeductedPurchases: number;
+  cashUpiPurchases: number;
+  creditPendingPurchases: number;
+  totalOtherDeductions: number;
+  totalRefunds: number;
+  netAdjustments: number;
+  rawNetBalance: number;
+  netBalancePayable: number;
+  advanceReceivable: number;
+}
+
+export interface FarmerLedgerPermissionSet {
+  canViewLedger: boolean;
+  canAddPurchase: boolean;
+  canRecordPayment: boolean;
+  canAddDeduction: boolean;
+  canReverseTransaction: boolean;
+  canExportReports: boolean;
+}
+
+// --- Central Settings & Control Center Types ---
+
+export interface MasterProductCategory {
+  id: string;
+  name: string;
+  code: string;
+  scope: 'Dairy' | 'Feed & Fodder' | 'Both';
+  defaultGstPct: number;
+  description: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface MasterUnit {
+  id: string;
+  name: string;
+  shortCode: string;
+  description: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface Supplier {
+  id: string;
+  code: string;
+  name: string;
+  supplierType: 'Chilling Center' | 'Dairy Co-op' | 'Farmer Group' | 'Feed & Input Vendor';
+  contactPerson: string;
+  mobile: string;
+  address: string;
+  gstNumber?: string;
+  bankAccount?: string;
+  ifsc?: string;
+  paymentTermsDays: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PaymentMethodScope = 'Farmer Payment' | 'Farmer Purchase' | 'POS Billing' | 'Milk Purchase';
+
+export interface PaymentMethodConfig {
+  id: string;
+  name: string;
+  code: string;
+  applicableTo: PaymentMethodScope[];
+  requiresReference: boolean;
+  deductsFromMilkBalance: boolean;
+  active: boolean;
+}
+
+export interface PriceVersionRecord {
+  id: string;
+  entityType: 'Product' | 'MilkRate';
+  entityId: string;
+  entityName: string;
+  previousPrice: number;
+  newPrice: number;
+  effectiveDate: string;
+  createdAt: string;
+  updatedBy: string;
+  reason: string;
+  rateConfigPatch?: Partial<MilkRateConfig>;
+}
+
+export interface CentralSystemSettings {
+  khata: {
+    allowNegativeAdvance: boolean;
+    requireRefForUpiBank: boolean;
+    defaultPurchasePaymentType: FarmerPurchasePaymentType;
+    autoSyncMilkEarningsToKhata: boolean;
+    allowBackdatedEntries: boolean;
+    settlementCycleDays: number;
+  };
+  inventory: {
+    blockSaleWhenOutOfStock: boolean;
+    autoLowStockAlerts: boolean;
+    defaultMinStockAlert: number;
+    allowCustomProductsInFarmerPurchase: boolean;
+    autoRestoreStockOnReversal: boolean;
+  };
+  invoice: {
+    invoicePrefix: string;
+    receiptPrefix: string;
+    defaultPrintFormat: 'thermal' | 'a4';
+    showGstBreakdown: boolean;
+    showPreviousBalanceOnReceipt: boolean;
+    footerNote: string;
+  };
+  tax: {
+    gstEnabled: boolean;
+    gstPricingMode: 'Exclusive' | 'Inclusive';
+    defaultDairyGstPct: number;
+    defaultFeedGstPct: number;
+    gstNumber: string;
+  };
+  backup: {
+    autoBackupEnabled: boolean;
+    autoBackupFrequencyHours: number;
+    maxRetainedBackups: number;
+    lastAutoBackupAt?: string;
+  };
+}
+
+export type CentralRoleName = 'Super Admin' | 'Admin' | 'Manager' | 'Staff' | 'Viewer';
+
+export interface CentralRolePermissionMatrix {
+  canViewSettings: boolean;
+  canManageSettings: boolean;
+  canManageProductsAndPrices: boolean;
+  canManageMilkRates: boolean;
+  canManageSuppliers: boolean;
+  canManageFarmers: boolean;
+  canManageKhataAndPayments: boolean;
+  canReverseTransactions: boolean;
+  canManageBackups: boolean;
+  canExportReports: boolean;
+  readOnly: boolean;
+}
+
+export interface BackupSnapshotRecord {
+  id: string;
+  backupNo: string;
+  createdAt: string;
+  createdBy: string;
+  trigger: 'Manual' | 'Automatic' | 'Pre-Restore Safety';
+  note: string;
+  recordCounts: {
+    farmers: number;
+    products: number;
+    collections: number;
+    ledgerEntries: number;
+    purchases: number;
+    payments: number;
+    suppliers: number;
+  };
+  payloadJson: string;
 }

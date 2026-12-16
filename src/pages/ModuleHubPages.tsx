@@ -7,6 +7,7 @@ import {
   History,
   Milk,
   Package,
+  Settings,
   ShoppingCart,
   Table2,
   Truck,
@@ -23,6 +24,7 @@ import { ManagerOnboardPage } from './ManagerOnboardPage';
 import { MilkCollectionPage } from './MilkCollectionPage';
 import { ManagerMilkCollectionPage } from './ManagerMilkCollectionPage';
 import { ManagerFarmerHistoryPage } from './ManagerFarmerHistoryPage';
+import { ManagerCentralSettingsPage } from './ManagerCentralSettingsPage';
 import { FarmerOnboardPage } from './FarmerOnboardPage';
 import { MilkRateSheetPage } from './MilkRateSheetPage';
 import { FarmersPage } from './FarmersPage';
@@ -223,11 +225,11 @@ export const AdminManagerOnboardModule: React.FC = () => {
 export const ManagerFarmerHistoryModule: React.FC = () => {
   return (
     <ModuleTabsShell
-      title="Farmer History"
+      title="Farmer History & Financial Ledger"
       tabs={[
         {
           id: 'history',
-          label: 'Weekly / Monthly History & Summary',
+          label: 'Farmer Khata, Payments, Feed Purchases & Milk History',
           icon: <History className="h-3.5 w-3.5" />,
         },
       ]}
@@ -235,6 +237,25 @@ export const ManagerFarmerHistoryModule: React.FC = () => {
       onTabChange={() => {}}
     >
       <ManagerFarmerHistoryPage />
+    </ModuleTabsShell>
+  );
+};
+
+export const ManagerCentralSettingsModule: React.FC = () => {
+  return (
+    <ModuleTabsShell
+      title="Settings & Control Center"
+      tabs={[
+        {
+          id: 'settings',
+          label: 'Central Master Data, Price Versions, Roles & Backups',
+          icon: <Settings className="h-3.5 w-3.5" />,
+        },
+      ]}
+      activeTab="settings"
+      onTabChange={() => {}}
+    >
+      <ManagerCentralSettingsPage />
     </ModuleTabsShell>
   );
 };
