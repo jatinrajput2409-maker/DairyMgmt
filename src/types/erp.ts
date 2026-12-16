@@ -223,13 +223,17 @@ export type ProductCategory =
   | 'Supplements'
   | 'Other';
 
+export type ProductMeasurementType = 'Solid' | 'Liquid' | 'Packaged' | 'Other';
+
+export type BaseMeasurementUnit = 'KG' | 'Litre' | 'Unit';
+
 export interface DairyProduct {
   id: string;
   sku: string;
   barcode: string;
   name: string;
   category: ProductCategory;
-  unit: 'Litre' | 'Kg' | 'Pack' | 'Bottle' | 'Cup' | 'Bag' | 'Packet';
+  unit: 'Litre' | 'Kg' | 'Pack' | 'Bottle' | 'Cup' | 'Bag' | 'Packet' | 'Can' | 'Unit';
   packSize: string;
   purchasePrice: number;
   sellingPrice: number;
@@ -241,6 +245,15 @@ export interface DairyProduct {
   status: 'Active' | 'Low Stock' | 'Inactive';
   branchId: string;
   colorTag: string;
+  // Product-based unit & packaging configuration
+  productType?: ProductMeasurementType;
+  baseUnit?: BaseMeasurementUnit;
+  purchaseUnit?: FarmerPurchaseUnit;
+  allowedPurchaseUnits?: FarmerPurchaseUnit[];
+  packageSize?: number;
+  packageSizeUnit?: BaseMeasurementUnit;
+  baseStockQty?: number;
+  farmerCategory?: FarmerPurchaseCategory;
 }
 
 export interface StockMovement {
@@ -419,7 +432,21 @@ export type FarmerPurchaseCategory =
   | 'Other Animal Feed Products'
   | 'Custom Products';
 
-export type FarmerPurchaseUnit = 'Bag' | 'KG' | 'Packet' | 'Litre' | 'Bottle' | 'Unit';
+export type FarmerPurchaseUnit = 'Bag' | 'KG' | 'Packet' | 'Litre' | 'Bottle' | 'Can' | 'Unit';
+
+export interface CustomProductConfig {
+  id: string;
+  name: string;
+  category: FarmerPurchaseCategory;
+  productType: ProductMeasurementType;
+  baseUnit: BaseMeasurementUnit;
+  purchaseUnit: FarmerPurchaseUnit;
+  allowedUnits: FarmerPurchaseUnit[];
+  packageSize?: number;
+  packageSizeUnit?: BaseMeasurementUnit;
+  unitPrice: number;
+  updatedAt: string;
+}
 
 export type FarmerPurchasePaymentType =
   | 'Deduct From Farmer Milk Balance'
@@ -451,6 +478,12 @@ export interface FarmerPurchase {
   settledMethod?: 'Cash' | 'UPI' | 'Bank Transfer' | 'Deduct From Farmer Milk Balance';
   settledReference?: string;
   stockDeducted: boolean;
+  stockAdded?: boolean;
+  baseQtyAdded?: number;
+  baseUnitAdded?: BaseMeasurementUnit;
+  packageQtyAdded?: number;
+  packageSizeSnapshot?: number;
+  packageSizeUnitSnapshot?: BaseMeasurementUnit;
   stockRestored?: boolean;
   remarks: string;
   addedBy: string;

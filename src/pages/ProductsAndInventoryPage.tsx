@@ -11,8 +11,27 @@ import {
 } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
 import { Badge, Card, DataTable, Modal, StatCard, formatINR } from '../components/ui/Common';
-import type { DairyProduct, ProductCategory, StockMovement } from '../types/erp';
+import type {
+  BaseMeasurementUnit,
+  DairyProduct,
+  FarmerPurchaseCategory,
+  FarmerPurchaseUnit,
+  ProductCategory,
+  ProductMeasurementType,
+  StockMovement,
+} from '../types/erp';
 import { IN_15_DAYS, TODAY } from '../data/mockData';
+import {
+  BASE_MEASUREMENT_UNITS,
+  PRODUCT_MEASUREMENT_TYPES,
+  getConfigurableUnitsForProduct,
+  getProductBaseStock,
+  getProductEffectiveConfig,
+  inferFarmerCategoryFromProduct,
+  mapPurchaseUnitToDairyUnit,
+  roundQty,
+  validateProductUnitConfig,
+} from '../utils/purchaseUnits';
 
 export const ProductsAndInventoryPage: React.FC = () => {
   const {
@@ -32,18 +51,27 @@ export const ProductsAndInventoryPage: React.FC = () => {
   const [editing, setEditing] = useState<DairyProduct | null>(null);
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
 
+  const [formError, setFormError] = useState<string>('');
+
   const [form, setForm] = useState({
     sku: '',
     barcode: '',
     name: '',
-    category: 'Paneer' as ProductCategory,
-    unit: 'Pack' as DairyProduct['unit'],
-    packSize: '500 g',
-    purchasePrice: 150,
-    sellingPrice: 210,
-    gstRate: 5,
+    category: 'Cattle Feed' as ProductCategory,
+    farmerCategory: 'Cattle Feed / Dana' as FarmerPurchaseCategory,
+    productType: 'Solid' as ProductMeasurementType,
+    baseUnit: 'KG' as BaseMeasurementUnit,
+    purchaseUnit: 'Bag' as FarmerPurchaseUnit,
+    allowedPurchaseUnits: ['Bag', 'KG'] as FarmerPurchaseUnit[],
+    packageSize: '50',
+    packageSizeUnit: 'KG' as BaseMeasurementUnit,
+    unit: 'Bag' as DairyProduct['unit'],
+    packSize: '50 KG Bag',
+    purchasePrice: 2000,
+    sellingPrice: 2150,
+    gstRate: 0,
     stockQty: 40,
-    minStockAlert: 15,
+    minStockAlert: 10,
     batchNo: 'B-NEW-01',
     expiryDate: IN_15_DAYS,
   });
@@ -80,18 +108,26 @@ export const ProductsAndInventoryPage: React.FC = () => {
 
   const openAdd = () => {
     setEditing(null);
+    setFormError('');
     setForm({
       sku: `DRY-${Math.floor(100 + Math.random() * 899)}`,
       barcode: `8901425${Math.floor(10000 + Math.random() * 89999)}`,
       name: '',
-      category: 'Paneer',
-      unit: 'Pack',
-      packSize: '500 g',
-      purchasePrice: 150,
-      sellingPrice: 210,
-      gstRate: 5,
-      stockQty: 40,
-      minStockAlert: 15,
+      category: 'Cattle Feed',
+      farmerCategory: 'Cattle Feed / Dana',
+      productType: 'Solid',
+      baseUnit: 'KG',
+      purchaseUnit: 'Bag',
+      allowedPurchaseUnits: ['Bag', 'KG'],
+      packageSize: '50',
+      packageSizeUnit: 'KG',
+      unit: 'Bag',
+      packSize: '50 KG Bag',
+      purchasePrice: 2000,
+      sellingPrice: 2150,
+      gstRate: 0,
+      stockQty: 20,
+      minStockAlert: 10,
       batchNo: 'B-2612',
       expiryDate: IN_15_DAYS,
     });
@@ -100,11 +136,24 @@ export const ProductsAndInventoryPage: React.FC = () => {
 
   const openEdit = (p: DairyProduct) => {
     setEditing(p);
+    setFormError('');
+    const eff = getProductEffectiveConfig(p);
+    const allowed =
+      p.allowedPurchaseUnits && p.allowedPurchaseUnits.length > 0
+        ? p.allowedPurchaseUnits
+        : [eff.purchaseUnit];
     setForm({
       sku: p.sku,
       barcode: p.barcode,
       name: p.name,
       category: p.category,
+      farmerCategory: inferFarmerCategoryFromProduct(p),
+      productType: eff.productType,
+      baseUnit: eff.baseUnit,
+      purchaseUnit: eff.purchaseUnit,
+      allowedPurchaseUnits: allowed,
+      packageSize: eff.packageSize ? String(eff.packageSize) : '',
+      packageSizeUnit: eff.packageSizeUnit || eff.baseUnit,
       unit: p.unit,
       packSize: p.packSize,
       purchasePrice: p.purchasePrice,
@@ -118,14 +167,127 @@ export const ProductsAndInventoryPage: React.FC = () => {
     setProductModalOpen(true);
   };
 
+  const handleProductTypeChange = (nextType: ProductMeasurementType) => {
+    const nextBase: BaseMeasurementUnit =
+      nextType === 'Liquid' ? 'Litre' : nextType === 'Solid' ? 'KG' : 'Unit';
+    const nextPurchaseUnit: FarmerPurchaseUnit =
+      nextType === 'Liquid' ? 'Bottle' : nextType === 'Solid' ? 'Bag' : nextType === 'Packaged' ? 'Packet' : 'Unit';
+    const nextPkgSizeUnit: BaseMeasurementUnit = nextBase;
+    const nextAllowed: FarmerPurchaseUnit[] =
+      nextType === 'Solid' ? [nextPurchaseUnit, 'KG'] : [nextPurchaseUnit];
+    setForm((prev) => ({
+      ...prev,
+      productType: nextType,
+      baseUnit: nextBase,
+      purchaseUnit: nextPurchaseUnit,
+      packageSizeUnit: nextPkgSizeUnit,
+      allowedPurchaseUnits: Array.from(new Set(nextAllowed)),
+    }));
+  };
+
+  const handlePurchaseUnitChange = (nextPurchaseUnit: FarmerPurchaseUnit) => {
+    setForm((prev) => {
+      const nextAllowed = prev.allowedPurchaseUnits.includes(nextPurchaseUnit)
+        ? prev.allowedPurchaseUnits
+        : [nextPurchaseUnit, ...prev.allowedPurchaseUnits];
+      return {
+        ...prev,
+        purchaseUnit: nextPurchaseUnit,
+        allowedPurchaseUnits: nextAllowed,
+      };
+    });
+  };
+
+  const toggleAllowedUnit = (u: FarmerPurchaseUnit) => {
+    setForm((prev) => {
+      if (u === prev.purchaseUnit) return prev; // Always keep primary purchase unit enabled
+      const exists = prev.allowedPurchaseUnits.includes(u);
+      const next = exists
+        ? prev.allowedPurchaseUnits.filter((x) => x !== u)
+        : [...prev.allowedPurchaseUnits, u];
+      return { ...prev, allowedPurchaseUnits: next };
+    });
+  };
+
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedPkgSize = form.packageSize.trim() ? parseFloat(form.packageSize) : undefined;
+    const validation = validateProductUnitConfig({
+      name: form.name,
+      productType: form.productType,
+      baseUnit: form.baseUnit,
+      purchaseUnit: form.purchaseUnit,
+      allowedUnits: form.allowedPurchaseUnits,
+      packageSize: parsedPkgSize,
+      packageSizeUnit: parsedPkgSize ? form.packageSizeUnit : undefined,
+      purchasePrice: form.purchasePrice,
+    });
+    if (!validation.valid) {
+      setFormError(validation.error || 'Invalid product unit configuration.');
+      return;
+    }
+    if (form.sellingPrice < 0 || form.stockQty < 0) {
+      setFormError('Selling price and stock quantity cannot be negative.');
+      return;
+    }
+
+    setFormError('');
     const branchId = selectedBranchId === 'ALL' ? branches[0]?.id || 'br-1' : selectedBranchId;
-    const status: DairyProduct['status'] = form.stockQty <= form.minStockAlert ? 'Low Stock' : 'Active';
+    const dairyUnit = mapPurchaseUnitToDairyUnit(form.purchaseUnit);
+    const computedPackSize =
+      parsedPkgSize && parsedPkgSize > 0
+        ? `${parsedPkgSize} ${form.packageSizeUnit} ${form.purchaseUnit}`
+        : form.packSize.trim() || `${form.purchaseUnit}`;
+
+    const stockInPurchaseUnits = Number(form.stockQty) || 0;
+    const baseStockQty =
+      parsedPkgSize &&
+      parsedPkgSize > 0 &&
+      form.packageSizeUnit === form.baseUnit &&
+      form.purchaseUnit !== form.baseUnit
+        ? roundQty(stockInPurchaseUnits * parsedPkgSize)
+        : roundQty(stockInPurchaseUnits);
+
+    const isFarmerFeedCat =
+      form.category === 'Cattle Feed' ||
+      form.category === 'Animal Fodder' ||
+      form.category === 'Supplements' ||
+      form.category === 'Other';
+
+    const status: DairyProduct['status'] =
+      stockInPurchaseUnits <= form.minStockAlert ? 'Low Stock' : 'Active';
+
+    const payload: Omit<DairyProduct, 'id'> = {
+      sku: form.sku.trim() || `PRD-${Math.floor(100 + Math.random() * 899)}`,
+      barcode: form.barcode,
+      name: form.name.trim(),
+      category: form.category,
+      unit: dairyUnit,
+      packSize: computedPackSize,
+      purchasePrice: form.purchasePrice,
+      sellingPrice: form.sellingPrice,
+      gstRate: form.gstRate,
+      stockQty: stockInPurchaseUnits,
+      minStockAlert: form.minStockAlert,
+      batchNo: form.batchNo,
+      expiryDate: form.expiryDate,
+      status,
+      branchId: editing?.branchId || branchId,
+      colorTag: editing?.colorTag || 'emerald',
+      productType: form.productType,
+      baseUnit: form.baseUnit,
+      purchaseUnit: form.purchaseUnit,
+      allowedPurchaseUnits: Array.from(new Set([form.purchaseUnit, ...form.allowedPurchaseUnits])),
+      packageSize: parsedPkgSize,
+      packageSizeUnit: parsedPkgSize ? form.packageSizeUnit : undefined,
+      baseStockQty,
+      farmerCategory: isFarmerFeedCat ? form.farmerCategory : undefined,
+    };
+
     if (editing) {
-      updateProduct(editing.id, { ...form, status });
+      updateProduct(editing.id, payload);
     } else {
-      addProduct({ ...form, status, branchId, colorTag: 'emerald' });
+      addProduct(payload);
     }
     setProductModalOpen(false);
   };
@@ -258,8 +420,19 @@ export const ProductsAndInventoryPage: React.FC = () => {
               },
               {
                 key: 'cat',
-                label: 'Category',
-                render: (p) => <Badge variant="green">{p.category}</Badge>,
+                label: 'Category & Type',
+                render: (p) => {
+                  const cfg = getProductEffectiveConfig(p);
+                  return (
+                    <div className="space-y-0.5">
+                      <Badge variant="green">{p.category}</Badge>
+                      <p className="text-[11px] text-slate-400">
+                        {cfg.productType} • {cfg.purchaseUnit}
+                        {cfg.packageSize ? ` (${cfg.packageSize} ${cfg.packageSizeUnit})` : ''}
+                      </p>
+                    </div>
+                  );
+                },
               },
               {
                 key: 'batch',
@@ -288,14 +461,27 @@ export const ProductsAndInventoryPage: React.FC = () => {
                 key: 'stock',
                 label: 'Stock',
                 align: 'right',
-                render: (p) => (
-                  <div>
-                    <span className={`font-bold ${p.stockQty <= p.minStockAlert ? 'text-rose-600' : ''}`}>
-                      {p.stockQty} {p.unit}
-                    </span>
-                    <p className="text-[11px] text-slate-400">Min: {p.minStockAlert}</p>
-                  </div>
-                ),
+                render: (p) => {
+                  const cfg = getProductEffectiveConfig(p);
+                  const baseStock = getProductBaseStock(p);
+                  const showBase =
+                    cfg.packageSize &&
+                    cfg.packageSize > 0 &&
+                    cfg.purchaseUnit !== cfg.baseUnit;
+                  return (
+                    <div>
+                      <span className={`font-bold ${p.stockQty <= p.minStockAlert ? 'text-rose-600' : ''}`}>
+                        {p.stockQty} {p.unit}
+                      </span>
+                      {showBase && (
+                        <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          {baseStock.toLocaleString('en-IN')} {cfg.baseUnit} base
+                        </p>
+                      )}
+                      <p className="text-[11px] text-slate-400">Min: {p.minStockAlert}</p>
+                    </div>
+                  );
+                },
               },
               {
                 key: 'status',
@@ -394,41 +580,293 @@ export const ProductsAndInventoryPage: React.FC = () => {
       )}
 
       {/* Add / Edit Product Modal */}
-      <Modal open={productModalOpen} onClose={() => setProductModalOpen(false)} title={editing ? 'Edit Dairy Product' : 'Add Dairy Product'}>
+      <Modal
+        open={productModalOpen}
+        onClose={() => setProductModalOpen(false)}
+        title={editing ? 'Edit Product & Unit Configuration' : 'Add Product & Unit Configuration'}
+        subtitle="Configure product measurement type, base unit, purchase unit, packaging conversion & pricing"
+        maxWidth="max-w-2xl"
+      >
         <form onSubmit={handleSaveProduct} className="grid gap-3.5 sm:grid-cols-2">
-          <div className="sm:col-span-2">
+          {formError && (
+            <div className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+          <div>
             <label className="text-xs font-medium text-slate-500">Product Name *</label>
-            <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            <input
+              required
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="e.g. Amulya Gold Cattle Feed, Liquid Mineral Supplement..."
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            />
           </div>
           <div>
-            <label className="text-xs font-medium text-slate-500">Category</label>
-            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as ProductCategory })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
-              {(['Milk', 'Curd', 'Paneer', 'Ghee', 'Butter', 'Cheese', 'Buttermilk', 'Cream', 'Flavoured Milk', 'Other'] as ProductCategory[]).map((c) => (
-                <option key={c}>{c}</option>
+            <label className="text-xs font-medium text-slate-500">SKU *</label>
+            <input
+              required
+              value={form.sku}
+              onChange={(e) => setForm({ ...form, sku: e.target.value })}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono dark:border-slate-700 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-slate-500">Inventory Category *</label>
+            <select
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value as ProductCategory })}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              {(
+                [
+                  'Cattle Feed',
+                  'Animal Fodder',
+                  'Supplements',
+                  'Other',
+                  'Milk',
+                  'Curd',
+                  'Paneer',
+                  'Ghee',
+                  'Butter',
+                  'Cheese',
+                  'Buttermilk',
+                  'Cream',
+                  'Flavoured Milk',
+                ] as ProductCategory[]
+              ).map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
               ))}
             </select>
           </div>
+          {(form.category === 'Cattle Feed' ||
+            form.category === 'Animal Fodder' ||
+            form.category === 'Supplements' ||
+            form.category === 'Other') && (
+            <div>
+              <label className="text-xs font-medium text-slate-500">Farmer Purchase Category *</label>
+              <select
+                value={form.farmerCategory}
+                onChange={(e) =>
+                  setForm({ ...form, farmerCategory: e.target.value as FarmerPurchaseCategory })
+                }
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              >
+                {(
+                  [
+                    'Cattle Feed / Dana',
+                    'Khal',
+                    'Animal Fodder',
+                    'Cattle Supplements',
+                    'Other Animal Feed Products',
+                  ] as FarmerPurchaseCategory[]
+                ).map((fc) => (
+                  <option key={fc} value={fc}>
+                    {fc}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Product Unit & Packaging Configuration Box */}
+          <div className="sm:col-span-2 grid gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 sm:grid-cols-3 dark:border-emerald-900 dark:bg-emerald-950/20">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Product Type *
+              </label>
+              <select
+                value={form.productType}
+                onChange={(e) => handleProductTypeChange(e.target.value as ProductMeasurementType)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-900"
+              >
+                {PRODUCT_MEASUREMENT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Base Measurement Unit *
+              </label>
+              <select
+                value={form.baseUnit}
+                onChange={(e) => {
+                  const nextBase = e.target.value as BaseMeasurementUnit;
+                  setForm((prev) => ({
+                    ...prev,
+                    baseUnit: nextBase,
+                    packageSizeUnit: nextBase,
+                  }));
+                }}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-900"
+              >
+                {BASE_MEASUREMENT_UNITS.filter((bu) => {
+                  if (form.productType === 'Liquid' && bu === 'KG') return false;
+                  if (form.productType === 'Solid' && bu === 'Litre') return false;
+                  return true;
+                }).map((bu) => (
+                  <option key={bu} value={bu}>
+                    {bu}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Default Purchase Unit *
+              </label>
+              <select
+                value={form.purchaseUnit}
+                onChange={(e) => handlePurchaseUnitChange(e.target.value as FarmerPurchaseUnit)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-900"
+              >
+                {getConfigurableUnitsForProduct(
+                  form.productType,
+                  form.baseUnit,
+                  form.packageSizeUnit
+                ).map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Package Size (Optional)
+              </label>
+              <input
+                type="number"
+                min="0.01"
+                step="any"
+                value={form.packageSize}
+                onChange={(e) => setForm({ ...form, packageSize: e.target.value })}
+                placeholder="e.g. 50 or 1"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Package Size Unit
+              </label>
+              <select
+                value={form.packageSizeUnit}
+                onChange={(e) =>
+                  setForm({ ...form, packageSizeUnit: e.target.value as BaseMeasurementUnit })
+                }
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              >
+                {BASE_MEASUREMENT_UNITS.filter((bu) => {
+                  if (form.productType === 'Liquid' && bu === 'KG') return false;
+                  if (form.productType === 'Solid' && bu === 'Litre') return false;
+                  return true;
+                }).map((bu) => (
+                  <option key={bu} value={bu}>
+                    {bu}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Pack Label
+              </label>
+              <input
+                value={form.packSize}
+                onChange={(e) => setForm({ ...form, packSize: e.target.value })}
+                placeholder="e.g. 50 kg Bag"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Allowed Units in Farmer Purchase Dropdown
+              </label>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {getConfigurableUnitsForProduct(
+                  form.productType,
+                  form.baseUnit,
+                  form.packageSizeUnit
+                ).map((u) => {
+                  const checked = form.allowedPurchaseUnits.includes(u);
+                  const locked = u === form.purchaseUnit;
+                  return (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => toggleAllowedUnit(u)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                        checked
+                          ? 'border-green-600 bg-green-700 text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                      }`}
+                    >
+                      {u}
+                      {locked ? ' (Primary)' : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
           <div>
-            <label className="text-xs font-medium text-slate-500">Unit / Pack Size</label>
-            <input value={form.packSize} onChange={(e) => setForm({ ...form, packSize: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            <label className="text-xs font-medium text-slate-500">
+              Purchase Price (₹ per {form.purchaseUnit}) *
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              required
+              value={form.purchasePrice}
+              onChange={(e) => setForm({ ...form, purchasePrice: Number(e.target.value) })}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold dark:border-slate-700 dark:bg-slate-800"
+            />
           </div>
           <div>
-            <label className="text-xs font-medium text-slate-500">Purchase Price (₹)</label>
-            <input type="number" value={form.purchasePrice} onChange={(e) => setForm({ ...form, purchasePrice: Number(e.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            <label className="text-xs font-medium text-slate-500">
+              Selling Price (₹ per {form.purchaseUnit})
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.sellingPrice}
+              onChange={(e) => setForm({ ...form, sellingPrice: Number(e.target.value) })}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold dark:border-slate-700 dark:bg-slate-800"
+            />
           </div>
           <div>
-            <label className="text-xs font-medium text-slate-500">Selling Price (₹)</label>
-            <input type="number" value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: Number(e.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
-          </div>
-          <div>
-            <label className="text-xs font-medium text-slate-500">Opening / Current Stock</label>
-            <input type="number" value={form.stockQty} onChange={(e) => setForm({ ...form, stockQty: Number(e.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            <label className="text-xs font-medium text-slate-500">
+              Opening / Current Stock ({form.purchaseUnit})
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={form.stockQty}
+              onChange={(e) => setForm({ ...form, stockQty: Number(e.target.value) })}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold dark:border-slate-700 dark:bg-slate-800"
+            />
+            {Number(form.packageSize) > 0 && form.purchaseUnit !== form.baseUnit && form.packageSizeUnit === form.baseUnit && (
+              <p className="mt-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                = {roundQty(form.stockQty * Number(form.packageSize)).toLocaleString('en-IN')} {form.baseUnit} in Base Stock
+              </p>
+            )}
           </div>
           <div>
             <label className="text-xs font-medium text-slate-500">GST Rate (%)</label>
             <select value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: Number(e.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
-              <option value={0}>0% (Fresh Milk)</option>
-              <option value={5}>5% (Paneer / Curd)</option>
+              <option value={0}>0% (Feed / Fresh Milk)</option>
+              <option value={5}>5% (Supplements / Paneer / Curd)</option>
               <option value={12}>12% (Ghee / Butter / Cheese)</option>
             </select>
           </div>

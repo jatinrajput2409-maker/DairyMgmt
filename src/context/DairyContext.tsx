@@ -4,6 +4,7 @@ import type {
   AuditLog,
   Branch,
   BusinessProfile,
+  CustomProductConfig,
   Customer,
   DairyProduct,
   DeliveryRecord,
@@ -72,6 +73,16 @@ import {
   isDuplicatePaymentReference,
   roundCurrency,
 } from '../utils/farmerLedger';
+import {
+  calcLineTotal,
+  calculateBaseStockConversion,
+  getProductBaseStock,
+  getProductEffectiveConfig,
+  roundQty,
+  validateProductUnitConfig,
+  validatePurchaseUnitSelection,
+  type ProductUnitConfig,
+} from '../utils/purchaseUnits';
 
 const LEDGER_STORAGE_KEY = 'smart_dairy_erp_farmer_ledger_v1';
 
@@ -80,6 +91,7 @@ interface PersistedLedgerSnapshot {
   farmerPayments?: FarmerPaymentRecord[];
   farmerDeductions?: FarmerDeduction[];
   farmerLedgerEntries?: FarmerLedgerEntry[];
+  customFarmerProducts?: CustomProductConfig[];
   farmers?: Farmer[];
   collections?: MilkCollection[];
   payments?: PaymentTransaction[];
@@ -118,6 +130,7 @@ export interface RecordFarmerPurchaseInput {
   paymentType: FarmerPurchasePaymentType;
   remarks: string;
   idempotencyKey?: string;
+  customProductConfig?: Omit<CustomProductConfig, 'id' | 'updatedAt'>;
 }
 
 export interface RecordFarmerPaymentInput {
@@ -298,6 +311,8 @@ interface DairyContextValue {
   farmerPayments: FarmerPaymentRecord[];
   farmerDeductions: FarmerDeduction[];
   farmerLedgerEntries: FarmerLedgerEntry[];
+  customFarmerProducts: CustomProductConfig[];
+  saveCustomProductConfig: (config: Omit<CustomProductConfig, 'id' | 'updatedAt'>) => CustomProductConfig;
   managerLedgerPermissions: Partial<FarmerLedgerPermissionSet>;
   effectiveLedgerPermissions: FarmerLedgerPermissionSet;
   updateManagerLedgerPermissions: (patch: Partial<FarmerLedgerPermissionSet>) => void;
@@ -453,6 +468,9 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [farmerLedgerEntries, setFarmerLedgerEntries] = useState<FarmerLedgerEntry[]>(
     () => initialSnapshot?.farmerLedgerEntries ?? INITIAL_FARMER_LEDGER_ENTRIES
   );
+  const [customFarmerProducts, setCustomFarmerProducts] = useState<CustomProductConfig[]>(
+    () => initialSnapshot?.customFarmerProducts ?? []
+  );
   const [managerLedgerPermissions, setManagerLedgerPermissions] = useState<Partial<FarmerLedgerPermissionSet>>({});
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -468,6 +486,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         farmerPayments,
         farmerDeductions,
         farmerLedgerEntries,
+        customFarmerProducts,
         farmers,
         collections,
         payments,
@@ -484,6 +503,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     farmerPayments,
     farmerDeductions,
     farmerLedgerEntries,
+    customFarmerProducts,
     farmers,
     collections,
     payments,
@@ -1139,10 +1159,21 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setProducts((prev) =>
         prev.map((p) => {
           if (p.id !== input.productId) return p;
-          const nextQty = Math.max(0, p.stockQty + input.changeQty);
+          const nextQty = Math.max(0, roundQty(p.stockQty + input.changeQty));
+          const cfg = getProductEffectiveConfig(p);
+          const currentBase = getProductBaseStock(p);
+          const baseDelta =
+            cfg.packageSize &&
+            cfg.packageSize > 0 &&
+            cfg.packageSizeUnit === cfg.baseUnit &&
+            p.unit.toLowerCase() !== cfg.baseUnit.toLowerCase()
+              ? roundQty(input.changeQty * cfg.packageSize)
+              : input.changeQty;
+          const nextBaseQty = Math.max(0, roundQty(currentBase + baseDelta));
           return {
             ...p,
             stockQty: nextQty,
+            baseStockQty: nextBaseQty,
             status: nextQty <= p.minStockAlert ? 'Low Stock' : 'Active',
           };
         })
@@ -1366,6 +1397,29 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify('Permissions Updated', 'Manager financial access rules updated.', 'info');
   };
 
+  const saveCustomProductConfig = (
+    config: Omit<CustomProductConfig, 'id' | 'updatedAt'>
+  ): CustomProductConfig => {
+    const cleanName = config.name.trim();
+    const norm = cleanName.toLowerCase();
+    const nowStamp = `${TODAY} ${new Date().toTimeString().slice(0, 5)}`;
+    const existing = customFarmerProducts.find((c) => c.name.trim().toLowerCase() === norm);
+    const saved: CustomProductConfig = {
+      ...config,
+      name: cleanName,
+      id: existing?.id || `cust-prod-${Date.now()}`,
+      updatedAt: nowStamp,
+    };
+    setCustomFarmerProducts((prev) => {
+      const idx = prev.findIndex((c) => c.name.trim().toLowerCase() === norm);
+      if (idx >= 0) {
+        return prev.map((c, i) => (i === idx ? saved : c));
+      }
+      return [saved, ...prev];
+    });
+    return saved;
+  };
+
   const recordFarmerPurchase = (
     input: RecordFarmerPurchaseInput
   ): LedgerActionResult<{ purchase: FarmerPurchase; ledgerEntry: FarmerLedgerEntry }> => {
@@ -1377,30 +1431,93 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const farmer = farmers.find((f) => f.id === input.farmerId);
     if (!farmer) {
       notify('Invalid Farmer', 'Please select a valid farmer.', 'error');
-      return { ok: false, error: 'Invalid farmer' };
+      return { ok: false, error: 'Please select a farmer.' };
     }
 
-    if (hasDuplicateIdempotencyKey(farmerLedgerEntries, input.idempotencyKey)) {
+    if (
+      hasDuplicateIdempotencyKey(farmerLedgerEntries, input.idempotencyKey) ||
+      (input.idempotencyKey && farmerPurchases.some((p) => p.idempotencyKey === input.idempotencyKey))
+    ) {
       notify('Duplicate Prevented', 'This purchase transaction was already recorded.', 'warning');
       return { ok: false, error: 'Duplicate submission prevented' };
     }
 
-    const qty = Number(input.quantity);
-    const unitPrice = Number(input.unitPrice);
-    const totalAmount = roundCurrency(qty * unitPrice);
-    if (!input.productName.trim() || Number.isNaN(qty) || qty <= 0 || Number.isNaN(unitPrice) || unitPrice <= 0 || totalAmount <= 0) {
-      notify('Invalid Purchase Details', 'Quantity, unit price, and product name are required.', 'error');
-      return { ok: false, error: 'Invalid purchase fields' };
+    const cleanName = input.productName.trim();
+    if (!cleanName) {
+      notify('Product Required', 'Please select an inventory product or enter a custom product name.', 'error');
+      return { ok: false, error: 'Please select or enter a product.' };
     }
 
     const linkedProduct = input.productId ? products.find((p) => p.id === input.productId) : undefined;
-    if (linkedProduct && linkedProduct.stockQty < qty) {
-      notify(
-        'Insufficient Stock',
-        `Only ${linkedProduct.stockQty} ${linkedProduct.unit} available for ${linkedProduct.name}.`,
-        'error'
-      );
-      return { ok: false, error: `Insufficient stock (${linkedProduct.stockQty} available)` };
+    if (!input.isCustomProduct && !linkedProduct) {
+      notify('Product Required', 'Selected inventory product was not found.', 'error');
+      return { ok: false, error: 'Please select a valid inventory product.' };
+    }
+
+    const qty = Number(input.quantity);
+    const unitPrice = Number(input.unitPrice);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      notify('Invalid Quantity', 'Quantity must be greater than zero.', 'error');
+      return { ok: false, error: 'Quantity must be greater than zero.' };
+    }
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      notify('Invalid Price', 'Unit price cannot be negative.', 'error');
+      return { ok: false, error: 'Unit price cannot be negative.' };
+    }
+    if (unitPrice <= 0) {
+      notify('Invalid Price', 'Unit price must be greater than zero.', 'error');
+      return { ok: false, error: 'Unit price must be greater than zero.' };
+    }
+
+    const totalAmount = calcLineTotal(qty, unitPrice);
+    if (totalAmount <= 0) {
+      notify('Invalid Total', 'Total purchase amount must be greater than zero.', 'error');
+      return { ok: false, error: 'Total amount must be greater than zero.' };
+    }
+
+    // Build effective product unit configuration & validate unit compatibility + conversion
+    let unitConfig: ProductUnitConfig | undefined;
+    if (linkedProduct) {
+      unitConfig = getProductEffectiveConfig(linkedProduct);
+    } else if (input.customProductConfig) {
+      const cfgCheck = validateProductUnitConfig({
+        name: input.customProductConfig.name,
+        productType: input.customProductConfig.productType,
+        baseUnit: input.customProductConfig.baseUnit,
+        purchaseUnit: input.customProductConfig.purchaseUnit,
+        allowedUnits: input.customProductConfig.allowedUnits,
+        packageSize: input.customProductConfig.packageSize,
+        packageSizeUnit: input.customProductConfig.packageSizeUnit,
+        purchasePrice: input.customProductConfig.unitPrice,
+      });
+      if (!cfgCheck.valid) {
+        notify('Invalid Product Unit Configuration', cfgCheck.error || 'Incompatible unit configuration.', 'error');
+        return { ok: false, error: cfgCheck.error };
+      }
+      unitConfig = {
+        name: cleanName,
+        productType: input.customProductConfig.productType,
+        baseUnit: input.customProductConfig.baseUnit,
+        purchaseUnit: input.customProductConfig.purchaseUnit,
+        allowedUnits: input.customProductConfig.allowedUnits,
+        packageSize: input.customProductConfig.packageSize,
+        packageSizeUnit: input.customProductConfig.packageSizeUnit,
+        unitPrice: input.customProductConfig.unitPrice,
+      };
+    }
+
+    let conversionResult: ReturnType<typeof calculateBaseStockConversion> | undefined;
+    if (unitConfig) {
+      const unitValidation = validatePurchaseUnitSelection(unitConfig, input.unit);
+      if (!unitValidation.valid) {
+        notify('Incompatible Unit', unitValidation.error || 'Selected unit is not allowed for this product.', 'error');
+        return { ok: false, error: unitValidation.error };
+      }
+      conversionResult = calculateBaseStockConversion(unitConfig, qty, input.unit);
+      if (!conversionResult.valid) {
+        notify('Invalid Unit Conversion', conversionResult.error || 'Incompatible unit conversion.', 'error');
+        return { ok: false, error: conversionResult.error };
+      }
     }
 
     const nowTime = new Date().toTimeString().slice(0, 5);
@@ -1409,6 +1526,13 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const deductedFromBalance = input.paymentType === 'Deduct From Farmer Milk Balance';
     const creditSettled = input.paymentType !== 'Credit / Pending';
     const actor = getActorName();
+
+    const baseQtyToAdd = linkedProduct
+      ? conversionResult?.convertedBaseQty ?? conversionResult?.packageQtyDelta ?? qty
+      : conversionResult?.convertedBaseQty;
+    const baseUnitToAdd = linkedProduct
+      ? conversionResult?.convertedBaseUnit ?? unitConfig?.baseUnit
+      : conversionResult?.convertedBaseUnit;
 
     const newPurchase: FarmerPurchase = {
       id: purchaseId,
@@ -1419,7 +1543,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       branchId: farmer.branchId,
       category: input.category,
       productId: linkedProduct?.id,
-      productName: input.productName.trim(),
+      productName: cleanName,
       isCustomProduct: input.isCustomProduct || !linkedProduct,
       quantity: qty,
       unit: input.unit,
@@ -1430,13 +1554,24 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       paymentType: input.paymentType,
       deductedFromBalance,
       creditSettled,
-      stockDeducted: Boolean(linkedProduct),
+      stockDeducted: false,
+      stockAdded: Boolean(linkedProduct),
+      baseQtyAdded: linkedProduct ? baseQtyToAdd : conversionResult?.convertedBaseQty,
+      baseUnitAdded: linkedProduct ? baseUnitToAdd : conversionResult?.convertedBaseUnit,
+      packageQtyAdded: linkedProduct ? conversionResult?.packageQtyDelta ?? qty : undefined,
+      packageSizeSnapshot: unitConfig?.packageSize,
+      packageSizeUnitSnapshot: unitConfig?.packageSizeUnit,
       stockRestored: false,
       remarks: input.remarks.trim(),
       addedBy: actor,
       status: 'Active',
       idempotencyKey: input.idempotencyKey,
     };
+
+    const conversionNote =
+      conversionResult?.conversionApplied && conversionResult.convertedBaseQty && conversionResult.convertedBaseUnit
+        ? ` • +${conversionResult.convertedBaseQty} ${conversionResult.convertedBaseUnit}`
+        : '';
 
     const ledgerEntry: FarmerLedgerEntry = {
       id: `fl-pur-${purchaseId}`,
@@ -1448,7 +1583,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       date: newPurchase.purchaseDate,
       time: nowTime,
       dateTime: newPurchase.createdAt,
-      description: `${newPurchase.productName} (${qty} ${input.unit} × ₹${unitPrice.toFixed(2)})${
+      description: `${newPurchase.productName} (${qty} ${input.unit} × ₹${unitPrice.toFixed(2)}${conversionNote})${
         deductedFromBalance ? '' : ` [${input.paymentType} — No Milk Balance Deduction]`
       }`,
       transactionType: input.category === 'Custom Products' ? 'Product Purchase' : 'Feed Purchase',
@@ -1466,24 +1601,39 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       idempotencyKey: input.idempotencyKey,
     };
 
-    // Atomic state updates: Purchase + Stock + StockMovement + Ledger + Farmer Balance + Audit
+    // Atomic state updates: Purchase + Stock INCREASE + StockMovement + Custom Config + Ledger + Farmer Balance + Audit
     const nextPurchases = [newPurchase, ...farmerPurchases];
     const nextLedger = [ledgerEntry, ...farmerLedgerEntries];
     setFarmerPurchases(nextPurchases);
     setFarmerLedgerEntries(nextLedger);
+
+    if (newPurchase.isCustomProduct && input.customProductConfig) {
+      saveCustomProductConfig({
+        ...input.customProductConfig,
+        unitPrice,
+      });
+    }
 
     if (linkedProduct) {
       const alreadyMoved = stockMovements.some(
         (m) => m.referenceNo === purchaseNo && m.reason === 'Farmer Purchase'
       );
       if (!alreadyMoved) {
+        const packageDelta = conversionResult?.packageQtyDelta ?? qty;
+        const baseDelta = conversionResult?.convertedBaseQty ?? packageDelta;
+        const movementUnit = conversionResult?.convertedBaseUnit ?? input.unit;
+        const movementQty = conversionResult?.convertedBaseQty ?? packageDelta;
+
         setProducts((prev) =>
           prev.map((prod) => {
             if (prod.id !== linkedProduct.id) return prod;
-            const nextQty = Math.max(0, roundCurrency(prod.stockQty - qty));
+            const nextQty = roundQty(prod.stockQty + packageDelta);
+            const currentBase = getProductBaseStock(prod);
+            const nextBaseQty = roundQty(currentBase + baseDelta);
             return {
               ...prod,
               stockQty: nextQty,
+              baseStockQty: nextBaseQty,
               status: nextQty <= prod.minStockAlert ? 'Low Stock' : 'Active',
             };
           })
@@ -1494,8 +1644,8 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             dateTime: `${newPurchase.purchaseDate} ${nowTime}`,
             itemName: linkedProduct.name,
             itemType: 'Product',
-            changeQty: -qty,
-            unit: linkedProduct.unit,
+            changeQty: movementQty,
+            unit: movementUnit,
             reason: 'Farmer Purchase',
             referenceNo: purchaseNo,
             branchId: farmer.branchId,
@@ -1514,7 +1664,9 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     logAudit(
       'Farmer Purchase',
       'Recorded Feed/Product Purchase',
-      `${purchaseNo} — ${farmer.name} bought ${qty} ${input.unit} ${newPurchase.productName} (₹${totalAmount.toFixed(2)}, ${input.paymentType})`
+      `${purchaseNo} — ${farmer.name} purchased ${qty} ${input.unit} ${newPurchase.productName} (₹${totalAmount.toFixed(2)}, ${input.paymentType})${
+        linkedProduct && baseQtyToAdd && baseUnitToAdd ? ` • Stock +${baseQtyToAdd} ${baseUnitToAdd}` : ''
+      }`
     );
     notify(
       `Purchase ${purchaseNo} Recorded`,
@@ -1921,23 +2073,40 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ];
     setFarmerLedgerEntries(nextLedger);
 
-    // Sync linked entity status & restore inventory stock once if applicable
+    // Sync linked entity status & reverse inventory stock change once if applicable
     let nextPurchases = farmerPurchases;
     if (orig.sourceType === 'Purchase') {
       const targetPurchase = farmerPurchases.find((p) => p.id === orig.sourceId);
+      const shouldRestore = Boolean(
+        targetPurchase &&
+          targetPurchase.productId &&
+          !targetPurchase.stockRestored &&
+          (targetPurchase.stockAdded || targetPurchase.stockDeducted)
+      );
       nextPurchases = farmerPurchases.map((p) =>
-        p.id === orig.sourceId ? { ...p, status: 'Reversed', stockRestored: p.stockDeducted ? true : p.stockRestored } : p
+        p.id === orig.sourceId
+          ? { ...p, status: 'Reversed', stockRestored: shouldRestore ? true : p.stockRestored }
+          : p
       );
       setFarmerPurchases(nextPurchases);
 
-      if (targetPurchase && targetPurchase.productId && targetPurchase.stockDeducted && !targetPurchase.stockRestored) {
+      if (targetPurchase && shouldRestore && targetPurchase.productId) {
+        const pkgDelta = targetPurchase.packageQtyAdded ?? targetPurchase.quantity;
+        const baseDelta = targetPurchase.baseQtyAdded ?? pkgDelta;
+        const isAddedFlow = Boolean(targetPurchase.stockAdded);
+        const signedPkgDelta = isAddedFlow ? -pkgDelta : pkgDelta;
+        const signedBaseDelta = isAddedFlow ? -baseDelta : baseDelta;
+        const movementUnit = targetPurchase.baseUnitAdded ?? targetPurchase.unit;
+
         setProducts((prev) =>
           prev.map((prod) => {
             if (prod.id !== targetPurchase.productId) return prod;
-            const nextQty = roundCurrency(prod.stockQty + targetPurchase.quantity);
+            const nextQty = Math.max(0, roundQty(prod.stockQty + signedPkgDelta));
+            const nextBase = Math.max(0, roundQty(getProductBaseStock(prod) + signedBaseDelta));
             return {
               ...prod,
               stockQty: nextQty,
+              baseStockQty: nextBase,
               status: nextQty <= prod.minStockAlert ? 'Low Stock' : 'Active',
             };
           })
@@ -1948,8 +2117,8 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             dateTime: `${TODAY} ${nowTime}`,
             itemName: targetPurchase.productName,
             itemType: 'Product',
-            changeQty: targetPurchase.quantity,
-            unit: targetPurchase.unit,
+            changeQty: signedBaseDelta,
+            unit: movementUnit,
             reason: 'Farmer Purchase Reversal',
             referenceNo: targetPurchase.purchaseNo,
             branchId: targetPurchase.branchId,
@@ -2003,6 +2172,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setFarmerPayments(INITIAL_FARMER_PAYMENTS);
     setFarmerDeductions(INITIAL_FARMER_DEDUCTIONS);
     setFarmerLedgerEntries(INITIAL_FARMER_LEDGER_ENTRIES);
+    setCustomFarmerProducts([]);
     notify('Demo Data Restored', 'Farmer financial ledger reset to clean initial sample records.', 'info');
   };
 
@@ -2124,6 +2294,8 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         farmerPayments,
         farmerDeductions,
         farmerLedgerEntries,
+        customFarmerProducts,
+        saveCustomProductConfig,
         managerLedgerPermissions,
         effectiveLedgerPermissions,
         updateManagerLedgerPermissions,
