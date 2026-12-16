@@ -218,6 +218,9 @@ export type ProductCategory =
   | 'Buttermilk'
   | 'Cream'
   | 'Flavoured Milk'
+  | 'Cattle Feed'
+  | 'Animal Fodder'
+  | 'Supplements'
   | 'Other';
 
 export interface DairyProduct {
@@ -226,7 +229,7 @@ export interface DairyProduct {
   barcode: string;
   name: string;
   category: ProductCategory;
-  unit: 'Litre' | 'Kg' | 'Pack' | 'Bottle' | 'Cup';
+  unit: 'Litre' | 'Kg' | 'Pack' | 'Bottle' | 'Cup' | 'Bag' | 'Packet';
   packSize: string;
   purchasePrice: number;
   sellingPrice: number;
@@ -247,7 +250,18 @@ export interface StockMovement {
   itemType: 'Raw Milk' | 'Processed Milk' | 'Product';
   changeQty: number;
   unit: string;
-  reason: 'Collection' | 'Purchase' | 'POS Sale' | 'Delivery' | 'Processing Input' | 'Processing Output' | 'Wastage / Spoilage' | 'Branch Transfer' | 'Physical Adjustment';
+  reason:
+    | 'Collection'
+    | 'Purchase'
+    | 'POS Sale'
+    | 'Delivery'
+    | 'Processing Input'
+    | 'Processing Output'
+    | 'Wastage / Spoilage'
+    | 'Branch Transfer'
+    | 'Physical Adjustment'
+    | 'Farmer Purchase'
+    | 'Farmer Purchase Reversal';
   referenceNo: string;
   branchId: string;
   performedBy: string;
@@ -393,4 +407,178 @@ export interface AppNotification {
   time: string;
   read: boolean;
   targetPage: NavPage;
+}
+
+// --- Advanced Farmer Payment, Khata & Deduction Management Types ---
+
+export type FarmerPurchaseCategory =
+  | 'Cattle Feed / Dana'
+  | 'Khal'
+  | 'Animal Fodder'
+  | 'Cattle Supplements'
+  | 'Other Animal Feed Products'
+  | 'Custom Products';
+
+export type FarmerPurchaseUnit = 'Bag' | 'KG' | 'Packet' | 'Litre' | 'Bottle' | 'Unit';
+
+export type FarmerPurchasePaymentType =
+  | 'Deduct From Farmer Milk Balance'
+  | 'Cash Payment'
+  | 'UPI Payment'
+  | 'Credit / Pending';
+
+export interface FarmerPurchase {
+  id: string;
+  purchaseNo: string;
+  farmerId: string;
+  farmerName: string;
+  farmerCode: string;
+  branchId: string;
+  category: FarmerPurchaseCategory;
+  productId?: string;
+  productName: string;
+  isCustomProduct: boolean;
+  quantity: number;
+  unit: FarmerPurchaseUnit;
+  unitPrice: number;
+  totalAmount: number;
+  purchaseDate: string;
+  createdAt: string;
+  paymentType: FarmerPurchasePaymentType;
+  deductedFromBalance: boolean;
+  creditSettled: boolean;
+  settledDate?: string;
+  settledMethod?: 'Cash' | 'UPI' | 'Bank Transfer' | 'Deduct From Farmer Milk Balance';
+  settledReference?: string;
+  stockDeducted: boolean;
+  stockRestored?: boolean;
+  remarks: string;
+  addedBy: string;
+  status: 'Active' | 'Reversed';
+  idempotencyKey?: string;
+}
+
+export type FarmerPaymentMethod = 'Cash' | 'UPI' | 'Bank Transfer';
+
+export interface FarmerPaymentRecord {
+  id: string;
+  receiptNo: string;
+  voucherNo: string;
+  farmerId: string;
+  farmerName: string;
+  farmerCode: string;
+  branchId: string;
+  amount: number;
+  paymentDate: string;
+  createdAt: string;
+  method: FarmerPaymentMethod;
+  reference: string;
+  remarks: string;
+  addedBy: string;
+  previousBalance: number;
+  remainingBalance: number;
+  status: 'Active' | 'Reversed';
+  idempotencyKey?: string;
+}
+
+export type FarmerDeductionCategory =
+  | 'Veterinary'
+  | 'Loan / EMI'
+  | 'Transport'
+  | 'Equipment / Can'
+  | 'Penalty'
+  | 'Other';
+
+export interface FarmerDeduction {
+  id: string;
+  deductionNo: string;
+  farmerId: string;
+  farmerName: string;
+  farmerCode: string;
+  branchId: string;
+  entryKind: 'Other Deduction' | 'Refund' | 'Adjustment';
+  adjustmentDirection?: 'Credit' | 'Debit';
+  category: FarmerDeductionCategory;
+  title: string;
+  amount: number;
+  date: string;
+  createdAt: string;
+  remarks: string;
+  addedBy: string;
+  status: 'Active' | 'Reversed';
+  idempotencyKey?: string;
+}
+
+export type FarmerLedgerTransactionType =
+  | 'Milk Earnings'
+  | 'Farmer Payment'
+  | 'Feed Purchase'
+  | 'Product Purchase'
+  | 'Other Deduction'
+  | 'Refund'
+  | 'Adjustment';
+
+export type FarmerLedgerSourceType =
+  | 'Collection'
+  | 'Purchase'
+  | 'Purchase Settlement'
+  | 'Payment'
+  | 'Deduction'
+  | 'Opening'
+  | 'Reversal';
+
+export interface FarmerLedgerEntry {
+  id: string;
+  transactionId: string;
+  farmerId: string;
+  farmerName: string;
+  farmerCode: string;
+  branchId: string;
+  date: string;
+  time: string;
+  dateTime: string;
+  description: string;
+  transactionType: FarmerLedgerTransactionType;
+  creditAmount: number;
+  debitAmount: number;
+  affectsBalance: boolean;
+  paymentMethod: string;
+  referenceNo: string;
+  sourceType: FarmerLedgerSourceType;
+  sourceId: string;
+  reversedByEntryId?: string;
+  reversesEntryId?: string;
+  status: 'Active' | 'Reversed';
+  remarks?: string;
+  addedBy: string;
+  addedByRole: UserRoleView;
+  idempotencyKey?: string;
+}
+
+export interface FarmerLedgerEntryWithBalance extends FarmerLedgerEntry {
+  runningBalance: number;
+}
+
+export interface FarmerFinancialSummary {
+  totalMilkEarnings: number;
+  totalPaymentsMade: number;
+  totalPurchases: number;
+  balanceDeductedPurchases: number;
+  cashUpiPurchases: number;
+  creditPendingPurchases: number;
+  totalOtherDeductions: number;
+  totalRefunds: number;
+  netAdjustments: number;
+  rawNetBalance: number;
+  netBalancePayable: number;
+  advanceReceivable: number;
+}
+
+export interface FarmerLedgerPermissionSet {
+  canViewLedger: boolean;
+  canAddPurchase: boolean;
+  canRecordPayment: boolean;
+  canAddDeduction: boolean;
+  canReverseTransaction: boolean;
+  canExportReports: boolean;
 }

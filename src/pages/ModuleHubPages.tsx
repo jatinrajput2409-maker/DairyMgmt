@@ -193,11 +193,11 @@ export const ManagerRateSheetModule: React.FC = () => {
 export const ManagerFarmerHistoryModule: React.FC = () => {
   return (
     <ModuleTabsShell
-      title="Farmer History"
+      title="Farmer History & Financial Ledger"
       tabs={[
         {
           id: 'history',
-          label: 'Weekly / Monthly History & Summary',
+          label: 'Farmer Khata, Payments, Feed Purchases & Milk History',
           icon: <History className="h-3.5 w-3.5" />,
         },
       ]}

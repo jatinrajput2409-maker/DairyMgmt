@@ -236,7 +236,7 @@ export const ProductsAndInventoryPage: React.FC = () => {
                 className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800"
               >
                 <option value="ALL">All Categories</option>
-                {(['Milk', 'Curd', 'Paneer', 'Ghee', 'Butter', 'Cheese', 'Buttermilk', 'Cream', 'Flavoured Milk', 'Other'] as ProductCategory[]).map((c) => (
+                {(['Milk', 'Curd', 'Paneer', 'Ghee', 'Butter', 'Cheese', 'Buttermilk', 'Cream', 'Flavoured Milk', 'Cattle Feed', 'Animal Fodder', 'Supplements', 'Other'] as ProductCategory[]).map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>

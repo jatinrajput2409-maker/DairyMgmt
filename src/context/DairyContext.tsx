@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type {
   AppNotification,
   AuditLog,
@@ -10,6 +10,16 @@ import type {
   Employee,
   ExpenseRecord,
   Farmer,
+  FarmerDeduction,
+  FarmerDeductionCategory,
+  FarmerLedgerEntry,
+  FarmerLedgerPermissionSet,
+  FarmerPaymentMethod,
+  FarmerPaymentRecord,
+  FarmerPurchase,
+  FarmerPurchaseCategory,
+  FarmerPurchasePaymentType,
+  FarmerPurchaseUnit,
   Language,
   MainModuleId,
   MilkCollection,
@@ -36,6 +46,10 @@ import {
   INITIAL_EMPLOYEES,
   INITIAL_EXPENSES,
   INITIAL_FARMERS,
+  INITIAL_FARMER_DEDUCTIONS,
+  INITIAL_FARMER_LEDGER_ENTRIES,
+  INITIAL_FARMER_PAYMENTS,
+  INITIAL_FARMER_PURCHASES,
   INITIAL_NOTIFICATIONS,
   INITIAL_PAYMENTS,
   INITIAL_PLANS,
@@ -50,12 +64,88 @@ import {
   INITIAL_TENANTS,
   TODAY,
 } from '../data/mockData';
+import {
+  computeFarmerSignedBalance,
+  getEffectivePermissions,
+  hasDuplicateIdempotencyKey,
+  isDuplicateLedgerSource,
+  isDuplicatePaymentReference,
+  roundCurrency,
+} from '../utils/farmerLedger';
+
+const LEDGER_STORAGE_KEY = 'smart_dairy_erp_farmer_ledger_v1';
+
+interface PersistedLedgerSnapshot {
+  farmerPurchases?: FarmerPurchase[];
+  farmerPayments?: FarmerPaymentRecord[];
+  farmerDeductions?: FarmerDeduction[];
+  farmerLedgerEntries?: FarmerLedgerEntry[];
+  farmers?: Farmer[];
+  collections?: MilkCollection[];
+  payments?: PaymentTransaction[];
+  products?: DairyProduct[];
+  stockMovements?: StockMovement[];
+  auditLogs?: AuditLog[];
+}
+
+const loadLedgerSnapshot = (): PersistedLedgerSnapshot | null => {
+  try {
+    const raw = window.localStorage.getItem(LEDGER_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as PersistedLedgerSnapshot;
+  } catch {
+    return null;
+  }
+};
 
 export interface ToastMessage {
   id: string;
   title: string;
   description?: string;
   type: 'success' | 'error' | 'info' | 'warning';
+}
+
+export interface RecordFarmerPurchaseInput {
+  farmerId: string;
+  category: FarmerPurchaseCategory;
+  productId?: string;
+  productName: string;
+  isCustomProduct: boolean;
+  quantity: number;
+  unit: FarmerPurchaseUnit;
+  unitPrice: number;
+  purchaseDate: string;
+  paymentType: FarmerPurchasePaymentType;
+  remarks: string;
+  idempotencyKey?: string;
+}
+
+export interface RecordFarmerPaymentInput {
+  farmerId: string;
+  amount: number;
+  paymentDate: string;
+  method: FarmerPaymentMethod;
+  reference: string;
+  remarks: string;
+  idempotencyKey?: string;
+}
+
+export interface RecordFarmerDeductionInput {
+  farmerId: string;
+  entryKind: 'Other Deduction' | 'Refund' | 'Adjustment';
+  adjustmentDirection?: 'Credit' | 'Debit';
+  category: FarmerDeductionCategory;
+  title: string;
+  amount: number;
+  date: string;
+  remarks: string;
+  idempotencyKey?: string;
+}
+
+export interface LedgerActionResult<T = unknown> {
+  ok: boolean;
+  error?: string;
+  data?: T;
 }
 
 interface DairyContextValue {
@@ -202,6 +292,26 @@ interface DairyContextValue {
   toasts: ToastMessage[];
   notify: (title: string, description?: string, type?: ToastMessage['type']) => void;
   dismissToast: (id: string) => void;
+
+  // Farmer Payment, Khata & Deduction Ledger System
+  farmerPurchases: FarmerPurchase[];
+  farmerPayments: FarmerPaymentRecord[];
+  farmerDeductions: FarmerDeduction[];
+  farmerLedgerEntries: FarmerLedgerEntry[];
+  managerLedgerPermissions: Partial<FarmerLedgerPermissionSet>;
+  effectiveLedgerPermissions: FarmerLedgerPermissionSet;
+  updateManagerLedgerPermissions: (patch: Partial<FarmerLedgerPermissionSet>) => void;
+  recordFarmerPurchase: (input: RecordFarmerPurchaseInput) => LedgerActionResult<{ purchase: FarmerPurchase; ledgerEntry: FarmerLedgerEntry }>;
+  settleCreditPurchase: (
+    purchaseId: string,
+    method: 'Cash' | 'UPI' | 'Bank Transfer' | 'Deduct From Farmer Milk Balance',
+    reference: string,
+    remarks?: string
+  ) => LedgerActionResult;
+  recordFarmerPayment: (input: RecordFarmerPaymentInput) => LedgerActionResult<{ payment: FarmerPaymentRecord; ledgerEntry: FarmerLedgerEntry }>;
+  recordFarmerDeduction: (input: RecordFarmerDeductionInput) => LedgerActionResult<{ deduction: FarmerDeduction; ledgerEntry: FarmerLedgerEntry }>;
+  reverseFarmerLedgerEntry: (entryId: string, reason: string) => LedgerActionResult;
+  resetLedgerDemoData: () => void;
 }
 
 const DairyContext = createContext<DairyContextValue | null>(null);
@@ -306,29 +416,81 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const [initialSnapshot] = useState<PersistedLedgerSnapshot | null>(() => loadLedgerSnapshot());
   const [business, setBusiness] = useState<BusinessProfile>(INITIAL_BUSINESS);
   const [branches, setBranches] = useState<Branch[]>(INITIAL_BRANCHES);
-  const [farmers, setFarmers] = useState<Farmer[]>(INITIAL_FARMERS);
+  const [farmers, setFarmers] = useState<Farmer[]>(() => initialSnapshot?.farmers ?? INITIAL_FARMERS);
   const [rateConfigs, setRateConfigs] = useState<MilkRateConfig[]>(INITIAL_RATE_CONFIGS);
   const [rateHistory, setRateHistory] = useState<RateHistoryItem[]>(INITIAL_RATE_HISTORY);
-  const [collections, setCollections] = useState<MilkCollection[]>(INITIAL_COLLECTIONS);
+  const [collections, setCollections] = useState<MilkCollection[]>(() => initialSnapshot?.collections ?? INITIAL_COLLECTIONS);
   const [purchases, setPurchases] = useState<MilkPurchase[]>(INITIAL_PURCHASES);
   const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>(INITIAL_DELIVERIES);
-  const [products, setProducts] = useState<DairyProduct[]>(INITIAL_PRODUCTS);
-  const [stockMovements, setStockMovements] = useState<StockMovement[]>(INITIAL_STOCK_MOVEMENTS);
+  const [products, setProducts] = useState<DairyProduct[]>(() => initialSnapshot?.products ?? INITIAL_PRODUCTS);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>(
+    () => initialSnapshot?.stockMovements ?? INITIAL_STOCK_MOVEMENTS
+  );
   const [processingBatches, setProcessingBatches] = useState<ProcessingBatch[]>(INITIAL_PROCESSING_BATCHES);
   const [posInvoices, setPosInvoices] = useState<PosInvoice[]>(INITIAL_POS_INVOICES);
-  const [payments, setPayments] = useState<PaymentTransaction[]>(INITIAL_PAYMENTS);
+  const [payments, setPayments] = useState<PaymentTransaction[]>(() => initialSnapshot?.payments ?? INITIAL_PAYMENTS);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>(INITIAL_EXPENSES);
   const [employees, setEmployees] = useState<Employee[]>(INITIAL_EMPLOYEES);
   const [tenants, setTenants] = useState<TenantBusiness[]>(INITIAL_TENANTS);
   const [plans, setPlans] = useState<SubscriptionPlanConfig[]>(INITIAL_PLANS);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => initialSnapshot?.auditLogs ?? INITIAL_AUDIT_LOGS);
   const [notifications, setNotifications] = useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
   const [rateSheetOverrides, setRateSheetOverrides] = useState<Record<string, number>>({});
   const [savedRateSheets, setSavedRateSheets] = useState<SavedRateSheet[]>(INITIAL_SAVED_RATE_SHEETS);
+  const [farmerPurchases, setFarmerPurchases] = useState<FarmerPurchase[]>(
+    () => initialSnapshot?.farmerPurchases ?? INITIAL_FARMER_PURCHASES
+  );
+  const [farmerPayments, setFarmerPayments] = useState<FarmerPaymentRecord[]>(
+    () => initialSnapshot?.farmerPayments ?? INITIAL_FARMER_PAYMENTS
+  );
+  const [farmerDeductions, setFarmerDeductions] = useState<FarmerDeduction[]>(
+    () => initialSnapshot?.farmerDeductions ?? INITIAL_FARMER_DEDUCTIONS
+  );
+  const [farmerLedgerEntries, setFarmerLedgerEntries] = useState<FarmerLedgerEntry[]>(
+    () => initialSnapshot?.farmerLedgerEntries ?? INITIAL_FARMER_LEDGER_ENTRIES
+  );
+  const [managerLedgerPermissions, setManagerLedgerPermissions] = useState<Partial<FarmerLedgerPermissionSet>>({});
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const effectiveLedgerPermissions = useMemo(
+    () => getEffectivePermissions(roleView, managerLedgerPermissions),
+    [roleView, managerLedgerPermissions]
+  );
+
+  useEffect(() => {
+    try {
+      const snapshot: PersistedLedgerSnapshot = {
+        farmerPurchases,
+        farmerPayments,
+        farmerDeductions,
+        farmerLedgerEntries,
+        farmers,
+        collections,
+        payments,
+        products,
+        stockMovements,
+        auditLogs,
+      };
+      window.localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Ignore storage quota or restricted mode errors
+    }
+  }, [
+    farmerPurchases,
+    farmerPayments,
+    farmerDeductions,
+    farmerLedgerEntries,
+    farmers,
+    collections,
+    payments,
+    products,
+    stockMovements,
+    auditLogs,
+  ]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -626,13 +788,47 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     setCollections((prev) => [newCol, ...prev]);
+
+    // Sync Milk Earnings into Farmer Financial Ledger (preventing duplicates)
+    let nextLedger = farmerLedgerEntries;
+    if (!isDuplicateLedgerSource(farmerLedgerEntries, 'Collection', newCol.id)) {
+      const txnNum = 10001 + farmerLedgerEntries.length;
+      const milkLedgerEntry: FarmerLedgerEntry = {
+        id: `fl-col-${newCol.id}`,
+        transactionId: `TXN-${txnNum}`,
+        farmerId: farmer.id,
+        farmerName: farmer.name,
+        farmerCode: farmer.code,
+        branchId,
+        date: TODAY,
+        time,
+        dateTime: `${TODAY} ${time}`,
+        description: `${input.shift} ${input.milkType} Milk (${input.quantityL}L @ ₹${ratePerL}/L • FAT ${input.fat}%, LR ${input.clr})`,
+        transactionType: 'Milk Earnings',
+        creditAmount: totalAmount,
+        debitAmount: 0,
+        affectsBalance: true,
+        paymentMethod: 'Milk Collection',
+        referenceNo: receiptNo,
+        sourceType: 'Collection',
+        sourceId: newCol.id,
+        status: 'Active',
+        remarks: rateBreakdown,
+        addedBy: newCol.operator,
+        addedByRole: roleView,
+      };
+      nextLedger = [milkLedgerEntry, ...farmerLedgerEntries];
+      setFarmerLedgerEntries(nextLedger);
+    }
+
+    const syncedBalance = computeFarmerSignedBalance(farmer.id, nextLedger, farmerPurchases);
     setFarmers((prev) =>
       prev.map((f) =>
         f.id === farmer.id
           ? {
               ...f,
               totalSuppliedL: Number((f.totalSuppliedL + input.quantityL).toFixed(2)),
-              pendingBalance: Number((f.pendingBalance + totalAmount).toFixed(2)),
+              pendingBalance: syncedBalance.netPayable,
             }
           : f
       )
@@ -719,16 +915,50 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const qtyDelta = nextQty - existing.quantityL;
-    const amtDelta = nextTotal - existing.totalAmount;
+    const amtDelta = roundCurrency(nextTotal - existing.totalAmount);
 
     setCollections((prev) => prev.map((c) => (c.id === id ? updated : c)));
+
+    let nextLedger = farmerLedgerEntries;
+    if (amtDelta !== 0) {
+      const nowTime = new Date().toTimeString().slice(0, 5);
+      const txnNum = 10001 + farmerLedgerEntries.length;
+      const correctionEntry: FarmerLedgerEntry = {
+        id: `fl-adj-${Date.now()}`,
+        transactionId: `TXN-${txnNum}`,
+        farmerId: existing.farmerId,
+        farmerName: existing.farmerName,
+        farmerCode: existing.farmerCode,
+        branchId: existing.branchId,
+        date: TODAY,
+        time: nowTime,
+        dateTime: `${TODAY} ${nowTime}`,
+        description: `Milk Rate/Qty Correction for ${existing.receiptNo} (₹${existing.totalAmount.toFixed(2)} → ₹${nextTotal.toFixed(2)})`,
+        transactionType: 'Adjustment',
+        creditAmount: amtDelta > 0 ? amtDelta : 0,
+        debitAmount: amtDelta < 0 ? Math.abs(amtDelta) : 0,
+        affectsBalance: true,
+        paymentMethod: 'Milk Collection Edit',
+        referenceNo: existing.receiptNo,
+        sourceType: 'Collection',
+        sourceId: `${existing.id}-edit-${Date.now()}`,
+        status: 'Active',
+        remarks: nextBreakdown,
+        addedBy: getActorName(),
+        addedByRole: roleView,
+      };
+      nextLedger = [correctionEntry, ...farmerLedgerEntries];
+      setFarmerLedgerEntries(nextLedger);
+    }
+
+    const syncedBalance = computeFarmerSignedBalance(existing.farmerId, nextLedger, farmerPurchases);
     setFarmers((prev) =>
       prev.map((f) =>
         f.id === existing.farmerId
           ? {
               ...f,
               totalSuppliedL: Math.max(0, Number((f.totalSuppliedL + qtyDelta).toFixed(2))),
-              pendingBalance: Math.max(0, Number((f.pendingBalance + amtDelta).toFixed(2))),
+              pendingBalance: syncedBalance.netPayable,
             }
           : f
       )
@@ -748,19 +978,54 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const col = collections.find((c) => c.id === id);
     if (!col) return;
     setCollections((prev) => prev.filter((c) => c.id !== id));
+
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const txnNum = 10001 + farmerLedgerEntries.length;
+    const reversalKey = `col-del-${col.id}`;
+    let nextLedger = farmerLedgerEntries;
+    if (!isDuplicateLedgerSource(farmerLedgerEntries, 'Reversal', reversalKey)) {
+      const reversalEntry: FarmerLedgerEntry = {
+        id: `fl-rev-col-${Date.now()}`,
+        transactionId: `TXN-${txnNum}`,
+        farmerId: col.farmerId,
+        farmerName: col.farmerName,
+        farmerCode: col.farmerCode,
+        branchId: col.branchId,
+        date: TODAY,
+        time: nowTime,
+        dateTime: `${TODAY} ${nowTime}`,
+        description: `Reversal of deleted milk entry ${col.receiptNo} (${col.quantityL}L ${col.milkType})`,
+        transactionType: 'Adjustment',
+        creditAmount: 0,
+        debitAmount: col.totalAmount,
+        affectsBalance: true,
+        paymentMethod: 'Collection Reversal',
+        referenceNo: col.receiptNo,
+        sourceType: 'Reversal',
+        sourceId: reversalKey,
+        status: 'Active',
+        remarks: 'Authorized milk collection deletion reversal',
+        addedBy: getActorName(),
+        addedByRole: roleView,
+      };
+      nextLedger = [reversalEntry, ...farmerLedgerEntries];
+      setFarmerLedgerEntries(nextLedger);
+    }
+
+    const syncedBalance = computeFarmerSignedBalance(col.farmerId, nextLedger, farmerPurchases);
     setFarmers((prev) =>
       prev.map((f) =>
         f.id === col.farmerId
           ? {
               ...f,
               totalSuppliedL: Math.max(0, Number((f.totalSuppliedL - col.quantityL).toFixed(2))),
-              pendingBalance: Math.max(0, Number((f.pendingBalance - col.totalAmount).toFixed(2))),
+              pendingBalance: syncedBalance.netPayable,
             }
           : f
       )
     );
-    logAudit('Milk Collection', 'Deleted Entry (Authorized)', `${col.receiptNo} removed`);
-    notify('Collection Entry Deleted', `${col.receiptNo} reversed from farmer ledger.`, 'warning');
+    logAudit('Milk Collection', 'Deleted Entry (Authorized)', `${col.receiptNo} removed & reversed in ledger`);
+    notify('Collection Entry Reversed', `${col.receiptNo} reversed from farmer ledger.`, 'warning');
   };
 
   const addPurchase = (p: Omit<MilkPurchase, 'id' | 'invoiceNo'>) => {
@@ -1009,16 +1274,79 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify('Sales Return Processed', `${inv.invoiceNo} returned and stock restored.`, 'warning');
   };
 
+  const getActorName = () => {
+    if (roleView === 'superadmin') return `${business.ownerName} (Super Admin)`;
+    if (roleView === 'admin') return `${business.ownerName} (Admin)`;
+    if (roleView === 'manager') {
+      const br = branches.find((b) => b.id === selectedBranchId);
+      return br?.manager || 'Vikram Desai';
+    }
+    return 'Dairy Staff';
+  };
+
   const addPayment = (p: Omit<PaymentTransaction, 'id' | 'voucherNo'>) => {
     const voucherNo = `VCH-${705 + payments.length}`;
     const newPay: PaymentTransaction = { ...p, id: `pay-${Date.now()}`, voucherNo };
     setPayments((prev) => [newPay, ...prev]);
 
     if (p.partyType === 'Farmer') {
+      const farmer = farmers.find((f) => f.id === p.partyId);
+      const nowTime = new Date().toTimeString().slice(0, 5);
+      const prevBal = computeFarmerSignedBalance(p.partyId, farmerLedgerEntries, farmerPurchases);
+      const receiptNo = `PAY-${5001 + farmerPayments.length}`;
+      const fPayId = `fpay-${Date.now()}`;
+      const method: FarmerPaymentMethod =
+        p.mode === 'Cash' ? 'Cash' : p.mode === 'UPI' ? 'UPI' : 'Bank Transfer';
+
+      const newFarmerPay: FarmerPaymentRecord = {
+        id: fPayId,
+        receiptNo,
+        voucherNo,
+        farmerId: p.partyId,
+        farmerName: p.partyName,
+        farmerCode: farmer?.code || '',
+        branchId: p.branchId,
+        amount: p.amount,
+        paymentDate: p.date,
+        createdAt: `${p.date} ${nowTime}`,
+        method,
+        reference: p.reference,
+        remarks: `${p.paymentType} payout via ${p.mode}`,
+        addedBy: getActorName(),
+        previousBalance: prevBal.rawBalance,
+        remainingBalance: roundCurrency(prevBal.rawBalance - p.amount),
+        status: 'Active',
+      };
+      const newLedgerEntry: FarmerLedgerEntry = {
+        id: `fl-pay-${fPayId}`,
+        transactionId: `TXN-${10001 + farmerLedgerEntries.length}`,
+        farmerId: p.partyId,
+        farmerName: p.partyName,
+        farmerCode: farmer?.code || '',
+        branchId: p.branchId,
+        date: p.date,
+        time: nowTime,
+        dateTime: `${p.date} ${nowTime}`,
+        description: `Farmer Payout (${method}) • Ref: ${p.reference}`,
+        transactionType: 'Farmer Payment',
+        creditAmount: 0,
+        debitAmount: p.amount,
+        affectsBalance: true,
+        paymentMethod: method,
+        referenceNo: receiptNo,
+        sourceType: 'Payment',
+        sourceId: fPayId,
+        status: 'Active',
+        remarks: newFarmerPay.remarks,
+        addedBy: getActorName(),
+        addedByRole: roleView,
+      };
+      const nextLedger = [newLedgerEntry, ...farmerLedgerEntries];
+      setFarmerPayments((prev) => [newFarmerPay, ...prev]);
+      setFarmerLedgerEntries(nextLedger);
+      const synced = computeFarmerSignedBalance(p.partyId, nextLedger, farmerPurchases);
       setFarmers((prev) =>
-        prev.map((f) =>
-          f.id === p.partyId ? { ...f, pendingBalance: Math.max(0, Number((f.pendingBalance - p.amount).toFixed(2))) } : f
-        )
+        prev.map((f) => (f.id === p.partyId ? { ...f, pendingBalance: synced.netPayable } : f))
       );
     } else if (p.partyType === 'Customer') {
       setCustomers((prev) =>
@@ -1030,6 +1358,652 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     logAudit('Accounting', 'Payment Recorded', `${voucherNo} — ₹${p.amount} (${p.partyName})`);
     notify(`Payment ${voucherNo} Saved`, `₹${p.amount.toLocaleString('en-IN')} • ${p.partyName}`);
+  };
+
+  const updateManagerLedgerPermissions = (patch: Partial<FarmerLedgerPermissionSet>) => {
+    setManagerLedgerPermissions((prev) => ({ ...prev, ...patch }));
+    logAudit('Permissions', 'Updated Manager Ledger Permissions', JSON.stringify(patch));
+    notify('Permissions Updated', 'Manager financial access rules updated.', 'info');
+  };
+
+  const recordFarmerPurchase = (
+    input: RecordFarmerPurchaseInput
+  ): LedgerActionResult<{ purchase: FarmerPurchase; ledgerEntry: FarmerLedgerEntry }> => {
+    if (!effectiveLedgerPermissions.canAddPurchase) {
+      notify('Permission Denied', 'Your role is not authorized to add farmer purchases.', 'error');
+      return { ok: false, error: 'Permission denied' };
+    }
+
+    const farmer = farmers.find((f) => f.id === input.farmerId);
+    if (!farmer) {
+      notify('Invalid Farmer', 'Please select a valid farmer.', 'error');
+      return { ok: false, error: 'Invalid farmer' };
+    }
+
+    if (hasDuplicateIdempotencyKey(farmerLedgerEntries, input.idempotencyKey)) {
+      notify('Duplicate Prevented', 'This purchase transaction was already recorded.', 'warning');
+      return { ok: false, error: 'Duplicate submission prevented' };
+    }
+
+    const qty = Number(input.quantity);
+    const unitPrice = Number(input.unitPrice);
+    const totalAmount = roundCurrency(qty * unitPrice);
+    if (!input.productName.trim() || Number.isNaN(qty) || qty <= 0 || Number.isNaN(unitPrice) || unitPrice <= 0 || totalAmount <= 0) {
+      notify('Invalid Purchase Details', 'Quantity, unit price, and product name are required.', 'error');
+      return { ok: false, error: 'Invalid purchase fields' };
+    }
+
+    const linkedProduct = input.productId ? products.find((p) => p.id === input.productId) : undefined;
+    if (linkedProduct && linkedProduct.stockQty < qty) {
+      notify(
+        'Insufficient Stock',
+        `Only ${linkedProduct.stockQty} ${linkedProduct.unit} available for ${linkedProduct.name}.`,
+        'error'
+      );
+      return { ok: false, error: `Insufficient stock (${linkedProduct.stockQty} available)` };
+    }
+
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const purchaseNo = `FP-${3001 + farmerPurchases.length}`;
+    const purchaseId = `fp-${Date.now()}`;
+    const deductedFromBalance = input.paymentType === 'Deduct From Farmer Milk Balance';
+    const creditSettled = input.paymentType !== 'Credit / Pending';
+    const actor = getActorName();
+
+    const newPurchase: FarmerPurchase = {
+      id: purchaseId,
+      purchaseNo,
+      farmerId: farmer.id,
+      farmerName: farmer.name,
+      farmerCode: farmer.code,
+      branchId: farmer.branchId,
+      category: input.category,
+      productId: linkedProduct?.id,
+      productName: input.productName.trim(),
+      isCustomProduct: input.isCustomProduct || !linkedProduct,
+      quantity: qty,
+      unit: input.unit,
+      unitPrice,
+      totalAmount,
+      purchaseDate: input.purchaseDate || TODAY,
+      createdAt: `${input.purchaseDate || TODAY} ${nowTime}`,
+      paymentType: input.paymentType,
+      deductedFromBalance,
+      creditSettled,
+      stockDeducted: Boolean(linkedProduct),
+      stockRestored: false,
+      remarks: input.remarks.trim(),
+      addedBy: actor,
+      status: 'Active',
+      idempotencyKey: input.idempotencyKey,
+    };
+
+    const ledgerEntry: FarmerLedgerEntry = {
+      id: `fl-pur-${purchaseId}`,
+      transactionId: `TXN-${10001 + farmerLedgerEntries.length}`,
+      farmerId: farmer.id,
+      farmerName: farmer.name,
+      farmerCode: farmer.code,
+      branchId: farmer.branchId,
+      date: newPurchase.purchaseDate,
+      time: nowTime,
+      dateTime: newPurchase.createdAt,
+      description: `${newPurchase.productName} (${qty} ${input.unit} × ₹${unitPrice.toFixed(2)})${
+        deductedFromBalance ? '' : ` [${input.paymentType} — No Milk Balance Deduction]`
+      }`,
+      transactionType: input.category === 'Custom Products' ? 'Product Purchase' : 'Feed Purchase',
+      creditAmount: 0,
+      debitAmount: totalAmount,
+      affectsBalance: deductedFromBalance,
+      paymentMethod: input.paymentType,
+      referenceNo: purchaseNo,
+      sourceType: 'Purchase',
+      sourceId: purchaseId,
+      status: 'Active',
+      remarks: newPurchase.remarks,
+      addedBy: actor,
+      addedByRole: roleView,
+      idempotencyKey: input.idempotencyKey,
+    };
+
+    // Atomic state updates: Purchase + Stock + StockMovement + Ledger + Farmer Balance + Audit
+    const nextPurchases = [newPurchase, ...farmerPurchases];
+    const nextLedger = [ledgerEntry, ...farmerLedgerEntries];
+    setFarmerPurchases(nextPurchases);
+    setFarmerLedgerEntries(nextLedger);
+
+    if (linkedProduct) {
+      const alreadyMoved = stockMovements.some(
+        (m) => m.referenceNo === purchaseNo && m.reason === 'Farmer Purchase'
+      );
+      if (!alreadyMoved) {
+        setProducts((prev) =>
+          prev.map((prod) => {
+            if (prod.id !== linkedProduct.id) return prod;
+            const nextQty = Math.max(0, roundCurrency(prod.stockQty - qty));
+            return {
+              ...prod,
+              stockQty: nextQty,
+              status: nextQty <= prod.minStockAlert ? 'Low Stock' : 'Active',
+            };
+          })
+        );
+        setStockMovements((prev) => [
+          {
+            id: `sm-fp-${Date.now()}`,
+            dateTime: `${newPurchase.purchaseDate} ${nowTime}`,
+            itemName: linkedProduct.name,
+            itemType: 'Product',
+            changeQty: -qty,
+            unit: linkedProduct.unit,
+            reason: 'Farmer Purchase',
+            referenceNo: purchaseNo,
+            branchId: farmer.branchId,
+            performedBy: actor,
+          },
+          ...prev,
+        ]);
+      }
+    }
+
+    const syncedBalance = computeFarmerSignedBalance(farmer.id, nextLedger, nextPurchases);
+    setFarmers((prev) =>
+      prev.map((f) => (f.id === farmer.id ? { ...f, pendingBalance: syncedBalance.netPayable } : f))
+    );
+
+    logAudit(
+      'Farmer Purchase',
+      'Recorded Feed/Product Purchase',
+      `${purchaseNo} — ${farmer.name} bought ${qty} ${input.unit} ${newPurchase.productName} (₹${totalAmount.toFixed(2)}, ${input.paymentType})`
+    );
+    notify(
+      `Purchase ${purchaseNo} Recorded`,
+      deductedFromBalance
+        ? `₹${totalAmount.toLocaleString('en-IN')} deducted from ${farmer.name}'s milk balance.`
+        : `₹${totalAmount.toLocaleString('en-IN')} recorded via ${input.paymentType} (milk balance untouched).`
+    );
+
+    return { ok: true, data: { purchase: newPurchase, ledgerEntry } };
+  };
+
+  const settleCreditPurchase = (
+    purchaseId: string,
+    method: 'Cash' | 'UPI' | 'Bank Transfer' | 'Deduct From Farmer Milk Balance',
+    reference: string,
+    remarks = ''
+  ): LedgerActionResult => {
+    if (!effectiveLedgerPermissions.canRecordPayment && !effectiveLedgerPermissions.canAddPurchase) {
+      notify('Permission Denied', 'You are not authorized to settle credit purchases.', 'error');
+      return { ok: false, error: 'Permission denied' };
+    }
+
+    const purchase = farmerPurchases.find((p) => p.id === purchaseId);
+    if (!purchase || purchase.status !== 'Active') {
+      notify('Purchase Not Found', 'Active purchase record not found.', 'error');
+      return { ok: false, error: 'Not found' };
+    }
+    if (purchase.paymentType !== 'Credit / Pending' || purchase.creditSettled) {
+      notify('Already Settled', `${purchase.purchaseNo} is already settled.`, 'warning');
+      return { ok: false, error: 'Already settled' };
+    }
+
+    const settlementSourceId = `${purchase.id}-settle`;
+    if (isDuplicateLedgerSource(farmerLedgerEntries, 'Purchase Settlement', settlementSourceId)) {
+      notify('Duplicate Prevented', `${purchase.purchaseNo} settlement already exists.`, 'warning');
+      return { ok: false, error: 'Duplicate settlement' };
+    }
+
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const actor = getActorName();
+    const deductsBalance = method === 'Deduct From Farmer Milk Balance';
+    const refText = reference.trim() || `STL-${purchase.purchaseNo}`;
+
+    const nextPurchases = farmerPurchases.map((p) =>
+      p.id === purchaseId
+        ? {
+            ...p,
+            creditSettled: true,
+            deductedFromBalance: deductsBalance,
+            settledDate: TODAY,
+            settledMethod: method,
+            settledReference: refText,
+          }
+        : p
+    );
+
+    const ledgerEntry: FarmerLedgerEntry = {
+      id: `fl-stl-${Date.now()}`,
+      transactionId: `TXN-${10001 + farmerLedgerEntries.length}`,
+      farmerId: purchase.farmerId,
+      farmerName: purchase.farmerName,
+      farmerCode: purchase.farmerCode,
+      branchId: purchase.branchId,
+      date: TODAY,
+      time: nowTime,
+      dateTime: `${TODAY} ${nowTime}`,
+      description: `Credit Purchase Settlement for ${purchase.purchaseNo} (${purchase.productName}) via ${method}`,
+      transactionType: purchase.category === 'Custom Products' ? 'Product Purchase' : 'Feed Purchase',
+      creditAmount: 0,
+      debitAmount: purchase.totalAmount,
+      affectsBalance: deductsBalance,
+      paymentMethod: method,
+      referenceNo: refText,
+      sourceType: 'Purchase Settlement',
+      sourceId: settlementSourceId,
+      status: 'Active',
+      remarks: remarks.trim() || `Settled ${purchase.purchaseNo}`,
+      addedBy: actor,
+      addedByRole: roleView,
+    };
+
+    const nextLedger = [ledgerEntry, ...farmerLedgerEntries];
+    setFarmerPurchases(nextPurchases);
+    setFarmerLedgerEntries(nextLedger);
+
+    const syncedBalance = computeFarmerSignedBalance(purchase.farmerId, nextLedger, nextPurchases);
+    setFarmers((prev) =>
+      prev.map((f) =>
+        f.id === purchase.farmerId ? { ...f, pendingBalance: syncedBalance.netPayable } : f
+      )
+    );
+
+    logAudit(
+      'Farmer Purchase',
+      'Settled Credit Purchase',
+      `${purchase.purchaseNo} settled via ${method} (₹${purchase.totalAmount.toFixed(2)})`
+    );
+    notify(
+      `${purchase.purchaseNo} Settled`,
+      deductsBalance
+        ? `₹${purchase.totalAmount.toLocaleString('en-IN')} deducted from milk balance.`
+        : `Paid via ${method} (Ref: ${refText}).`
+    );
+    return { ok: true };
+  };
+
+  const recordFarmerPayment = (
+    input: RecordFarmerPaymentInput
+  ): LedgerActionResult<{ payment: FarmerPaymentRecord; ledgerEntry: FarmerLedgerEntry }> => {
+    if (!effectiveLedgerPermissions.canRecordPayment) {
+      notify('Permission Denied', 'Your role is not authorized to record farmer payments.', 'error');
+      return { ok: false, error: 'Permission denied' };
+    }
+
+    const farmer = farmers.find((f) => f.id === input.farmerId);
+    if (!farmer) {
+      notify('Invalid Farmer', 'Please select a valid farmer.', 'error');
+      return { ok: false, error: 'Invalid farmer' };
+    }
+
+    const amount = roundCurrency(Number(input.amount));
+    if (Number.isNaN(amount) || amount <= 0) {
+      notify('Invalid Amount', 'Payment amount must be greater than zero.', 'error');
+      return { ok: false, error: 'Invalid amount' };
+    }
+
+    if (hasDuplicateIdempotencyKey(farmerLedgerEntries, input.idempotencyKey)) {
+      notify('Duplicate Prevented', 'This payment was already recorded.', 'warning');
+      return { ok: false, error: 'Duplicate submission' };
+    }
+
+    const cleanRef = input.reference.trim() || `${input.method.toUpperCase().replace(/\s+/g, '')}-${Date.now().toString().slice(-6)}`;
+    if (input.reference.trim() && isDuplicatePaymentReference(farmerPayments, cleanRef, farmer.id)) {
+      notify(
+        'Duplicate Reference',
+        `Transaction reference "${cleanRef}" already exists for ${farmer.name}.`,
+        'error'
+      );
+      return { ok: false, error: `Duplicate reference: ${cleanRef}` };
+    }
+
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const prevSigned = computeFarmerSignedBalance(farmer.id, farmerLedgerEntries, farmerPurchases);
+    const remainingSigned = roundCurrency(prevSigned.rawBalance - amount);
+    const receiptNo = `PAY-${5001 + farmerPayments.length}`;
+    const voucherNo = `VCH-${705 + payments.length}`;
+    const paymentId = `fpay-${Date.now()}`;
+    const actor = getActorName();
+
+    const newPayment: FarmerPaymentRecord = {
+      id: paymentId,
+      receiptNo,
+      voucherNo,
+      farmerId: farmer.id,
+      farmerName: farmer.name,
+      farmerCode: farmer.code,
+      branchId: farmer.branchId,
+      amount,
+      paymentDate: input.paymentDate || TODAY,
+      createdAt: `${input.paymentDate || TODAY} ${nowTime}`,
+      method: input.method,
+      reference: cleanRef,
+      remarks: input.remarks.trim() || 'Farmer milk settlement payout',
+      addedBy: actor,
+      previousBalance: prevSigned.rawBalance,
+      remainingBalance: remainingSigned,
+      status: 'Active',
+      idempotencyKey: input.idempotencyKey,
+    };
+
+    const ledgerEntry: FarmerLedgerEntry = {
+      id: `fl-pay-${paymentId}`,
+      transactionId: `TXN-${10001 + farmerLedgerEntries.length}`,
+      farmerId: farmer.id,
+      farmerName: farmer.name,
+      farmerCode: farmer.code,
+      branchId: farmer.branchId,
+      date: newPayment.paymentDate,
+      time: nowTime,
+      dateTime: newPayment.createdAt,
+      description: `Farmer Payout (${input.method}) • Ref: ${cleanRef}`,
+      transactionType: 'Farmer Payment',
+      creditAmount: 0,
+      debitAmount: amount,
+      affectsBalance: true,
+      paymentMethod: input.method,
+      referenceNo: receiptNo,
+      sourceType: 'Payment',
+      sourceId: paymentId,
+      status: 'Active',
+      remarks: newPayment.remarks,
+      addedBy: actor,
+      addedByRole: roleView,
+      idempotencyKey: input.idempotencyKey,
+    };
+
+    const accountingPayment: PaymentTransaction = {
+      id: `pay-${Date.now()}`,
+      voucherNo,
+      date: newPayment.paymentDate,
+      partyType: 'Farmer',
+      partyId: farmer.id,
+      partyName: farmer.name,
+      direction: 'Outflow',
+      amount,
+      mode: input.method === 'Bank Transfer' ? 'Bank' : input.method,
+      paymentType: remainingSigned < 0 ? 'Advance' : remainingSigned === 0 ? 'Settlement' : 'Partial',
+      reference: cleanRef,
+      branchId: farmer.branchId,
+    };
+
+    const nextLedger = [ledgerEntry, ...farmerLedgerEntries];
+    setFarmerPayments((prev) => [newPayment, ...prev]);
+    setFarmerLedgerEntries(nextLedger);
+    setPayments((prev) => [accountingPayment, ...prev]);
+
+    const syncedBalance = computeFarmerSignedBalance(farmer.id, nextLedger, farmerPurchases);
+    setFarmers((prev) =>
+      prev.map((f) => (f.id === farmer.id ? { ...f, pendingBalance: syncedBalance.netPayable } : f))
+    );
+
+    logAudit(
+      'Farmer Payment',
+      'Recorded Farmer Payment',
+      `${receiptNo} (${voucherNo}) — ₹${amount.toFixed(2)} to ${farmer.name} via ${input.method} (Ref: ${cleanRef})`
+    );
+    notify(
+      `Payment ${receiptNo} Saved`,
+      remainingSigned < 0
+        ? `₹${amount.toLocaleString('en-IN')} paid • Advance Receivable: ₹${Math.abs(remainingSigned).toLocaleString('en-IN')}`
+        : `₹${amount.toLocaleString('en-IN')} paid • Remaining Payable: ₹${remainingSigned.toLocaleString('en-IN')}`
+    );
+
+    return { ok: true, data: { payment: newPayment, ledgerEntry } };
+  };
+
+  const recordFarmerDeduction = (
+    input: RecordFarmerDeductionInput
+  ): LedgerActionResult<{ deduction: FarmerDeduction; ledgerEntry: FarmerLedgerEntry }> => {
+    if (!effectiveLedgerPermissions.canAddDeduction) {
+      notify('Permission Denied', 'Your role is not authorized to record deductions or adjustments.', 'error');
+      return { ok: false, error: 'Permission denied' };
+    }
+
+    const farmer = farmers.find((f) => f.id === input.farmerId);
+    if (!farmer) {
+      notify('Invalid Farmer', 'Please select a valid farmer.', 'error');
+      return { ok: false, error: 'Invalid farmer' };
+    }
+
+    const amount = roundCurrency(Number(input.amount));
+    if (!input.title.trim() || Number.isNaN(amount) || amount <= 0) {
+      notify('Invalid Entry', 'Description and positive amount are required.', 'error');
+      return { ok: false, error: 'Invalid deduction input' };
+    }
+
+    if (hasDuplicateIdempotencyKey(farmerLedgerEntries, input.idempotencyKey)) {
+      notify('Duplicate Prevented', 'This transaction was already saved.', 'warning');
+      return { ok: false, error: 'Duplicate submission' };
+    }
+
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const deductionNo = `DED-${2001 + farmerDeductions.length}`;
+    const deductionId = `ded-${Date.now()}`;
+    const actor = getActorName();
+    const isCredit =
+      input.entryKind === 'Refund' ||
+      (input.entryKind === 'Adjustment' && input.adjustmentDirection === 'Credit');
+
+    const newDeduction: FarmerDeduction = {
+      id: deductionId,
+      deductionNo,
+      farmerId: farmer.id,
+      farmerName: farmer.name,
+      farmerCode: farmer.code,
+      branchId: farmer.branchId,
+      entryKind: input.entryKind,
+      adjustmentDirection: input.adjustmentDirection,
+      category: input.category,
+      title: input.title.trim(),
+      amount,
+      date: input.date || TODAY,
+      createdAt: `${input.date || TODAY} ${nowTime}`,
+      remarks: input.remarks.trim(),
+      addedBy: actor,
+      status: 'Active',
+      idempotencyKey: input.idempotencyKey,
+    };
+
+    const ledgerEntry: FarmerLedgerEntry = {
+      id: `fl-ded-${deductionId}`,
+      transactionId: `TXN-${10001 + farmerLedgerEntries.length}`,
+      farmerId: farmer.id,
+      farmerName: farmer.name,
+      farmerCode: farmer.code,
+      branchId: farmer.branchId,
+      date: newDeduction.date,
+      time: nowTime,
+      dateTime: newDeduction.createdAt,
+      description: `${input.category}: ${newDeduction.title}`,
+      transactionType: input.entryKind,
+      creditAmount: isCredit ? amount : 0,
+      debitAmount: isCredit ? 0 : amount,
+      affectsBalance: true,
+      paymentMethod: isCredit ? 'Ledger Credit' : 'Milk Balance Deduction',
+      referenceNo: deductionNo,
+      sourceType: 'Deduction',
+      sourceId: deductionId,
+      status: 'Active',
+      remarks: newDeduction.remarks,
+      addedBy: actor,
+      addedByRole: roleView,
+      idempotencyKey: input.idempotencyKey,
+    };
+
+    const nextLedger = [ledgerEntry, ...farmerLedgerEntries];
+    setFarmerDeductions((prev) => [newDeduction, ...prev]);
+    setFarmerLedgerEntries(nextLedger);
+
+    const syncedBalance = computeFarmerSignedBalance(farmer.id, nextLedger, farmerPurchases);
+    setFarmers((prev) =>
+      prev.map((f) => (f.id === farmer.id ? { ...f, pendingBalance: syncedBalance.netPayable } : f))
+    );
+
+    logAudit(
+      'Farmer Ledger',
+      `Recorded ${input.entryKind}`,
+      `${deductionNo} — ${farmer.name}: ${newDeduction.title} (${isCredit ? '+' : '-'}₹${amount.toFixed(2)})`
+    );
+    notify(
+      `${input.entryKind} Recorded`,
+      `${deductionNo} • ${isCredit ? '+' : '-'}₹${amount.toLocaleString('en-IN')} for ${farmer.name}`
+    );
+
+    return { ok: true, data: { deduction: newDeduction, ledgerEntry } };
+  };
+
+  const reverseFarmerLedgerEntry = (entryId: string, reason: string): LedgerActionResult => {
+    if (!effectiveLedgerPermissions.canReverseTransaction) {
+      notify('Authorization Required', 'Only Super Admin, Owner/Admin, or authorized Managers can reverse financial entries.', 'error');
+      return { ok: false, error: 'Unauthorized reversal' };
+    }
+
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+      notify('Reason Required', 'Please provide an authorization reason for reversal.', 'error');
+      return { ok: false, error: 'Reason required' };
+    }
+
+    const orig = farmerLedgerEntries.find((e) => e.id === entryId);
+    if (!orig) {
+      notify('Not Found', 'Ledger entry not found.', 'error');
+      return { ok: false, error: 'Entry not found' };
+    }
+
+    if (orig.status === 'Reversed' || orig.reversedByEntryId) {
+      notify('Already Reversed', `${orig.transactionId} has already been reversed.`, 'warning');
+      return { ok: false, error: 'Already reversed' };
+    }
+
+    if (orig.sourceType === 'Reversal') {
+      notify('Cannot Reverse Reversal', 'Reversal entries cannot be reversed again.', 'warning');
+      return { ok: false, error: 'Cannot reverse a reversal entry' };
+    }
+
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const reversalId = `fl-rev-${Date.now()}`;
+    const txnNum = 10001 + farmerLedgerEntries.length;
+    const actor = getActorName();
+    const isPurchaseReversal =
+      orig.transactionType === 'Feed Purchase' || orig.transactionType === 'Product Purchase';
+
+    const reversalEntry: FarmerLedgerEntry = {
+      id: reversalId,
+      transactionId: `TXN-${txnNum}`,
+      farmerId: orig.farmerId,
+      farmerName: orig.farmerName,
+      farmerCode: orig.farmerCode,
+      branchId: orig.branchId,
+      date: TODAY,
+      time: nowTime,
+      dateTime: `${TODAY} ${nowTime}`,
+      description: `Reversal of ${orig.transactionId} (${orig.referenceNo}): ${cleanReason}`,
+      transactionType: isPurchaseReversal && orig.affectsBalance ? 'Refund' : 'Adjustment',
+      creditAmount: orig.debitAmount,
+      debitAmount: orig.creditAmount,
+      affectsBalance: orig.affectsBalance,
+      paymentMethod: 'Authorized Reversal',
+      referenceNo: `REV-${orig.transactionId}`,
+      sourceType: 'Reversal',
+      sourceId: orig.id,
+      reversesEntryId: orig.id,
+      status: 'Active',
+      remarks: `Authorized by ${actor}: ${cleanReason}`,
+      addedBy: actor,
+      addedByRole: roleView,
+    };
+
+    const nextLedger = [
+      reversalEntry,
+      ...farmerLedgerEntries.map((e) =>
+        e.id === orig.id ? { ...e, status: 'Reversed' as const, reversedByEntryId: reversalId } : e
+      ),
+    ];
+    setFarmerLedgerEntries(nextLedger);
+
+    // Sync linked entity status & restore inventory stock once if applicable
+    let nextPurchases = farmerPurchases;
+    if (orig.sourceType === 'Purchase') {
+      const targetPurchase = farmerPurchases.find((p) => p.id === orig.sourceId);
+      nextPurchases = farmerPurchases.map((p) =>
+        p.id === orig.sourceId ? { ...p, status: 'Reversed', stockRestored: p.stockDeducted ? true : p.stockRestored } : p
+      );
+      setFarmerPurchases(nextPurchases);
+
+      if (targetPurchase && targetPurchase.productId && targetPurchase.stockDeducted && !targetPurchase.stockRestored) {
+        setProducts((prev) =>
+          prev.map((prod) => {
+            if (prod.id !== targetPurchase.productId) return prod;
+            const nextQty = roundCurrency(prod.stockQty + targetPurchase.quantity);
+            return {
+              ...prod,
+              stockQty: nextQty,
+              status: nextQty <= prod.minStockAlert ? 'Low Stock' : 'Active',
+            };
+          })
+        );
+        setStockMovements((prev) => [
+          {
+            id: `sm-rev-${Date.now()}`,
+            dateTime: `${TODAY} ${nowTime}`,
+            itemName: targetPurchase.productName,
+            itemType: 'Product',
+            changeQty: targetPurchase.quantity,
+            unit: targetPurchase.unit,
+            reason: 'Farmer Purchase Reversal',
+            referenceNo: targetPurchase.purchaseNo,
+            branchId: targetPurchase.branchId,
+            performedBy: actor,
+          },
+          ...prev,
+        ]);
+      }
+    } else if (orig.sourceType === 'Payment') {
+      setFarmerPayments((prev) =>
+        prev.map((p) => (p.id === orig.sourceId ? { ...p, status: 'Reversed' } : p))
+      );
+    } else if (orig.sourceType === 'Deduction') {
+      setFarmerDeductions((prev) =>
+        prev.map((d) => (d.id === orig.sourceId ? { ...d, status: 'Reversed' } : d))
+      );
+    }
+
+    const syncedBalance = computeFarmerSignedBalance(orig.farmerId, nextLedger, nextPurchases);
+    setFarmers((prev) =>
+      prev.map((f) => (f.id === orig.farmerId ? { ...f, pendingBalance: syncedBalance.netPayable } : f))
+    );
+
+    logAudit(
+      'Farmer Ledger',
+      'Reversed Transaction (Authorized)',
+      `${orig.transactionId} (${orig.referenceNo}) reversed via ${reversalEntry.transactionId} — Reason: ${cleanReason}`
+    );
+    notify(
+      `${orig.transactionId} Reversed`,
+      `Counter-entry ${reversalEntry.transactionId} posted without deleting audit history.`,
+      'warning'
+    );
+
+    return { ok: true };
+  };
+
+  const resetLedgerDemoData = () => {
+    try {
+      window.localStorage.removeItem(LEDGER_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setFarmers(INITIAL_FARMERS);
+    setCollections(INITIAL_COLLECTIONS);
+    setPayments(INITIAL_PAYMENTS);
+    setProducts(INITIAL_PRODUCTS);
+    setStockMovements(INITIAL_STOCK_MOVEMENTS);
+    setAuditLogs(INITIAL_AUDIT_LOGS);
+    setFarmerPurchases(INITIAL_FARMER_PURCHASES);
+    setFarmerPayments(INITIAL_FARMER_PAYMENTS);
+    setFarmerDeductions(INITIAL_FARMER_DEDUCTIONS);
+    setFarmerLedgerEntries(INITIAL_FARMER_LEDGER_ENTRIES);
+    notify('Demo Data Restored', 'Farmer financial ledger reset to clean initial sample records.', 'info');
   };
 
   const addExpense = (e: Omit<ExpenseRecord, 'id' | 'receiptNo'>) => {
@@ -1146,6 +2120,19 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         toasts,
         notify,
         dismissToast,
+        farmerPurchases,
+        farmerPayments,
+        farmerDeductions,
+        farmerLedgerEntries,
+        managerLedgerPermissions,
+        effectiveLedgerPermissions,
+        updateManagerLedgerPermissions,
+        recordFarmerPurchase,
+        settleCreditPurchase,
+        recordFarmerPayment,
+        recordFarmerDeduction,
+        reverseFarmerLedgerEntry,
+        resetLedgerDemoData,
       }}
     >
       {children}
