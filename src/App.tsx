@@ -12,7 +12,8 @@ import {
   ManagerCollectionModule,
   ManagerCentralSettingsModule,
   ManagerFarmerHistoryModule,
-  ManagerOnboardModule as FarmerOnboardModule,
+  ManagerFarmerKhataModule,
+  ManagerOnboardModule,
   ManagerRateSheetModule,
   ProcurementModule,
   SalesModule,
@@ -44,6 +45,8 @@ const AppRouter: React.FC = () => {
         return <ManagerCollectionModule />;
       case 'farmer_history':
         return <ManagerFarmerHistoryModule />;
+      case 'farmer_khata':
+        return <ManagerFarmerKhataModule />;
       case 'manager_settings':
         return <ManagerCentralSettingsModule />;
       case 'procurement':

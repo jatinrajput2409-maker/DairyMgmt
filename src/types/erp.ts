@@ -10,6 +10,7 @@ export type MainModuleId =
   | 'milk_rate_sheet'
   | 'manager_collection'
   | 'farmer_history'
+  | 'farmer_khata'
   | 'manager_settings'
   | 'procurement'
   | 'sales'
