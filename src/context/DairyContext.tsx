@@ -437,6 +437,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     milk_rate_sheet: 'sheet',
     manager_collection: 'collect',
     farmer_history: 'history',
+    farmer_khata: 'khata',
     manager_settings: 'products',
     procurement: 'collection',
     sales: 'pos',
