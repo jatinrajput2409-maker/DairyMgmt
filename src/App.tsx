@@ -38,7 +38,7 @@ const AppRouter: React.FC = () => {
       case 'manager_onboard':
         return <AdminManagerOnboardModule />;
       case 'farmer_onboard':
-        return <FarmerOnboardModule />;
+        return <ManagerOnboardModule />;
       case 'milk_rate_sheet':
         return <ManagerRateSheetModule />;
       case 'manager_collection':

@@ -4,23 +4,42 @@ import { useDairy } from '../context/DairyContext';
 import { Card, exportToExcel, exportToPdf, formatINR } from '../components/ui/Common';
 import { TODAY, YESTERDAY } from '../data/mockData';
 
-const REPORT_TYPES = [
-  'Milk Collection Report',
-  'Farmer-wise Collection Report',
-  'FAT & SNF Quality Report',
-  'Morning / Evening Shift Report',
-  'Milk Purchases Report',
-  'Milk & POS Sales Report',
-  'Customer-wise Sales & Dues',
-  'Delivery Performance Report',
-  'Milk Processing Yield Report',
-  'Product & Milk Stock Report',
-  'Payment & Cashbook Report',
-  'Expenses Breakdown Report',
-  'Profit & Loss Summary',
-  'GST Tax Summary Report',
-  'Employee Payroll & Attendance',
+const REPORT_CATEGORIES = [
+  {
+    name: 'Milk Collection',
+    reports: [
+      'Milk Collection Report',
+      'Farmer-wise Collection Report',
+      'FAT & SNF Quality Report',
+      'Morning / Evening Shift Report',
+      'Milk Purchases Report',
+    ],
+  },
+  {
+    name: 'Sales & Delivery',
+    reports: [
+      'Milk & POS Sales Report',
+      'Customer-wise Sales & Dues',
+      'Delivery Performance Report',
+    ],
+  },
+  {
+    name: 'Stock & Processing',
+    reports: ['Milk Processing Yield Report', 'Product & Milk Stock Report'],
+  },
+  {
+    name: 'Finance',
+    reports: ['Payment & Cashbook Report', 'Expenses Breakdown Report', 'Profit & Loss Summary', 'GST Tax Summary Report'],
+  },
+  {
+    name: 'HR',
+    reports: ['Employee Payroll & Attendance'],
+  },
 ] as const;
+
+const REPORT_TYPES = REPORT_CATEGORIES.flatMap((c) => c.reports) as readonly string[];
+type ReportType = (typeof REPORT_TYPES)[number];
+type ReportCategory = (typeof REPORT_CATEGORIES)[number]['name'];
 
 export const ReportsPage: React.FC = () => {
   const {
@@ -37,7 +56,8 @@ export const ReportsPage: React.FC = () => {
     employees,
   } = useDairy();
 
-  const [selectedReport, setSelectedReport] = useState<(typeof REPORT_TYPES)[number]>('Milk Collection Report');
+  const [selectedCategory, setSelectedCategory] = useState<ReportCategory>('Milk Collection');
+  const [selectedReport, setSelectedReport] = useState<ReportType>('Milk Collection Report');
   const [fromDate, setFromDate] = useState(YESTERDAY);
   const [toDate, setToDate] = useState(TODAY);
 
@@ -154,19 +174,41 @@ export const ReportsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Top Report Tabs */}
-      <div className="no-print rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap gap-1.5">
-          {REPORT_TYPES.map((rep) => {
+      {/* Category Tabs + Sub-section Reports */}
+      <div className="no-print space-y-2 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1.5 [scrollbar-width:thin]">
+          {REPORT_CATEGORIES.map((cat) => {
+            const active = selectedCategory === cat.name;
+            return (
+              <button
+                key={cat.name}
+                type="button"
+                onClick={() => {
+                  setSelectedCategory(cat.name);
+                  setSelectedReport(cat.reports[0]);
+                }}
+                className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-all ${
+                  active
+                    ? 'bg-green-700 text-white shadow-xs dark:bg-emerald-700'
+                    : 'bg-slate-50 text-slate-600 hover:bg-green-50 hover:text-green-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-emerald-300'
+                }`}
+              >
+                {cat.name}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-nowrap gap-1.5 overflow-x-auto border-t border-slate-100 pt-2 pb-1.5 [scrollbar-width:thin] dark:border-slate-800">
+          {REPORT_CATEGORIES.find((c) => c.name === selectedCategory)?.reports.map((rep) => {
             const active = selectedReport === rep;
             return (
               <button
                 key={rep}
                 type="button"
                 onClick={() => setSelectedReport(rep)}
-                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-all ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                   active
-                    ? 'bg-green-700 text-white shadow-xs dark:bg-emerald-700'
+                    ? 'bg-emerald-50 text-green-800 ring-1 ring-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800'
                     : 'bg-slate-50 text-slate-600 hover:bg-green-50 hover:text-green-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-emerald-300'
                 }`}
               >
@@ -185,11 +227,11 @@ export const ReportsPage: React.FC = () => {
           <div className="no-print flex flex-wrap items-center gap-2 text-xs">
             <select
               value={selectedReport}
-              onChange={(e) => setSelectedReport(e.target.value as (typeof REPORT_TYPES)[number])}
+              onChange={(e) => setSelectedReport(e.target.value as ReportType)}
               aria-label="Select Report"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
-              {REPORT_TYPES.map((rep) => (
+              {(REPORT_CATEGORIES.find((c) => c.name === selectedCategory)?.reports ?? []).map((rep) => (
                 <option key={rep} value={rep}>
                   {rep}
                 </option>
@@ -215,7 +257,7 @@ export const ReportsPage: React.FC = () => {
       >
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
           <table className="w-full text-left text-xs">
-            <thead className="bg-green-700 uppercase text-white dark:bg-emerald-800 dark:text-white">
+            <thead className="bg-green-700 capitalize text-white dark:bg-emerald-800 dark:text-white">
               <tr>
                 {reportData.headers.map((h) => (
                   <th key={h} className="whitespace-nowrap px-3.5 py-2.5 font-semibold">
