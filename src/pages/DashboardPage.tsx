@@ -394,7 +394,7 @@ export const DashboardPage: React.FC = () => {
         >
           <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
             <table className="w-full text-left text-sm">
-              <thead className="bg-green-700 text-xs font-semibold uppercase tracking-wider text-white dark:bg-emerald-800 dark:text-white">
+              <thead className="bg-green-700 text-xs font-semibold capitalize tracking-wider text-white dark:bg-emerald-800 dark:text-white">
                 <tr>
                   <th className="px-4 py-2.5">Slip</th>
                   <th className="px-4 py-2.5">Farmer</th>

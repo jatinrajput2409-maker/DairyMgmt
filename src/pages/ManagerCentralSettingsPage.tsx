@@ -27,7 +27,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
-import { Badge, Card, Modal, StatCard, formatINR } from '../components/ui/Common';
+import { Badge, Modal, formatINR } from '../components/ui/Common';
 import type {
   CentralRoleName,
   CentralRolePermissionMatrix,
@@ -85,6 +85,49 @@ const SECTIONS: SectionDef[] = [
   { id: 'backup', label: 'Backup & Restore', keywords: 'backup restore recovery schedule json export', icon: <Database className="h-4 w-4" /> },
   { id: 'audit', label: 'History & Audit Logs', keywords: 'audit log history change trail', icon: <History className="h-4 w-4" /> },
 ];
+
+// Card boxes removed in Settings & Control: sections render directly without card wrapper.
+const Card: React.FC<{
+  children: React.ReactNode;
+  className?: string;
+  title?: string;
+  subtitle?: string;
+  action?: React.ReactNode;
+}> = ({ children, className = '', title, subtitle, action }) => (
+  <section className={`space-y-3 ${className}`}>
+    {(title || action) && (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
+        <div>
+          {title && <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>}
+          {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
+        </div>
+        {action && <div>{action}</div>}
+      </div>
+    )}
+    <div>{children}</div>
+  </section>
+);
+
+// Stat cards removed: summary shown as plain text items.
+const StatCard: React.FC<{
+  label: string;
+  value: string | number;
+  subtext?: string;
+  icon?: React.ReactNode;
+  accent?: string;
+  trend?: string;
+  trendPositive?: boolean;
+  onClick?: () => void;
+}> = ({ label, value, subtext, icon }) => (
+  <div className="flex items-start gap-2.5 py-1">
+    <div className="mt-0.5 text-green-700 dark:text-emerald-400">{icon}</div>
+    <div>
+      <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{label}</p>
+      <p className="text-base font-bold text-slate-900 dark:text-white">{value}</p>
+      {subtext && <p className="text-[11px] text-slate-400 dark:text-slate-500">{subtext}</p>}
+    </div>
+  </div>
+);
 
 export const ManagerCentralSettingsPage: React.FC = () => {
   const {
@@ -635,50 +678,48 @@ export const ManagerCentralSettingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Main Split Layout: Settings Sidebar + Active Control Panel */}
-      <div className="grid gap-5 lg:grid-cols-12">
-        {/* Left Settings Sidebar with Search */}
-        <Card className="lg:col-span-4 xl:col-span-3" title="Control Center">
-          <div className="space-y-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={settingsSearch}
-                onChange={(e) => setSettingsSearch(e.target.value)}
-                placeholder="Search settings..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-medium outline-none focus:border-green-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-
-            <div className="space-y-1 max-h-[540px] overflow-y-auto pr-0.5">
-              {filteredSections.map((sec) => {
-                const active = activeSection === sec.id;
-                return (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    onClick={() => setActiveSection(sec.id)}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition ${
-                      active
-                        ? 'bg-green-700 text-white shadow-xs dark:bg-emerald-700'
-                        : 'text-slate-600 hover:bg-green-50 hover:text-green-800 dark:text-slate-300 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {sec.icon}
-                    <span className="truncate">{sec.label}</span>
-                  </button>
-                );
-              })}
-              {filteredSections.length === 0 && (
-                <p className="py-4 text-center text-xs text-slate-400">No matching settings found.</p>
-              )}
-            </div>
+      {/* Control Center: Search + All Tabs In One Row */}
+      <Card title="Control Center">
+        <div className="space-y-3">
+          <div className="relative max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={settingsSearch}
+              onChange={(e) => setSettingsSearch(e.target.value)}
+              placeholder="Search settings..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-medium outline-none focus:border-green-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800"
+            />
           </div>
-        </Card>
 
-        {/* Right Active Settings Content */}
-        <div className="space-y-5 lg:col-span-8 xl:col-span-9">
+          <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1.5 [scrollbar-width:thin]">
+            {filteredSections.map((sec) => {
+              const active = activeSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => setActiveSection(sec.id)}
+                  className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-green-700 text-white shadow-xs dark:bg-emerald-700'
+                      : 'bg-slate-50 text-slate-600 hover:bg-green-50 hover:text-green-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {sec.icon}
+                  <span>{sec.label}</span>
+                </button>
+              );
+            })}
+            {filteredSections.length === 0 && (
+              <p className="py-2 text-xs text-slate-400">No matching settings found.</p>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      {/* Active Settings Content */}
+      <div className="space-y-5">
           {/* 1. PRODUCTS & PRICE VERSION MANAGEMENT */}
           {activeSection === 'products_prices' && (
             <div className="space-y-5">
@@ -2117,7 +2158,6 @@ export const ManagerCentralSettingsPage: React.FC = () => {
               </div>
             </Card>
           )}
-        </div>
       </div>
 
       {/* Modals */}
