@@ -13,6 +13,7 @@ import {
   ManagerCentralSettingsModule,
   ManagerFarmerHistoryModule,
   ManagerFarmerKhataModule,
+  ManagerOnboardModule as FarmerOnboardModule,
   ManagerOnboardModule,
   ManagerRateSheetModule,
   ProcurementModule,
