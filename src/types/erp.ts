@@ -6,6 +6,7 @@ export type MainModuleId =
   | 'dashboard'
   | 'company_onboard'
   | 'manager_onboard'
+  | 'access_control'
   | 'farmer_onboard'
   | 'milk_rate_sheet'
   | 'manager_collection'
@@ -23,6 +24,7 @@ export type NavPage =
   | 'dashboard'
   | 'company_onboard'
   | 'manager_onboard'
+  | 'access_control'
   | 'collection'
   | 'onboard'
   | 'rate_sheet'
@@ -802,3 +804,13 @@ export interface BackupSnapshotRecord {
   };
   payloadJson: string;
 }
+
+export interface ActionPermissionItem {
+  id: string;
+  module: string;
+  actionLabel: string;
+  description: string;
+}
+
+/** Map of userId (e.g. manager.id or staff.id) -> array of granted ActionPermissionItem.id */
+export type UserActionPermissions = Record<string, string[]>;

@@ -1,19 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Building2,
   CheckCircle2,
   Edit3,
-  Radio,
   RotateCcw,
   Trash2,
-  UserCheck,
-  UserCog,
   UserPlus,
-  Wallet,
 } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
-import { Badge, Card, DataTable, Modal, StatCard, formatINR } from '../components/ui/Common';
+import { Badge, Card, DataTable, Modal, formatINR } from '../components/ui/Common';
 import type { Manager } from '../types/erp';
 
 const DESIGNATIONS: Manager['designation'][] = [
@@ -33,7 +28,6 @@ export const ManagerOnboardPage: React.FC = () => {
     addManager,
     updateManager,
     deleteManager,
-    openModule,
   } = useDairy();
 
   const defaultBranchId =
@@ -90,16 +84,6 @@ export const ManagerOnboardPage: React.FC = () => {
       return true;
     });
   }, [managers, selectedBranchId, activeBranchFilter, statusFilter]);
-
-  const activeManagersCount = useMemo(() => managers.filter((m) => m.active).length, [managers]);
-  const coveredBranchesCount = useMemo(
-    () => new Set(managers.filter((m) => m.active).map((m) => m.branchId)).size,
-    [managers]
-  );
-  const totalPayroll = useMemo(
-    () => managers.filter((m) => m.active).reduce((s, m) => s + m.salaryMonthly, 0),
-    [managers]
-  );
 
   const resetForm = () => {
     setForm({
@@ -417,78 +401,6 @@ export const ManagerOnboardPage: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Active Company Scope Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-green-50 p-4 shadow-xs dark:border-emerald-800/70 dark:from-emerald-950/50 dark:via-slate-900 dark:to-slate-900">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-700 text-xs font-extrabold text-white">
-            {activeCompany.logoText}
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-green-700 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                <Radio className="h-3 w-3 animate-pulse" />
-                Set Active Company
-              </span>
-              <span className="font-mono text-xs font-bold text-green-800 dark:text-emerald-300">
-                {activeCompany.code}
-              </span>
-            </div>
-            <p className="mt-0.5 truncate text-sm font-bold text-slate-900 dark:text-white">
-              Onboarding & Managing Team for: {activeCompany.name}
-            </p>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-              {activeCompany.city} • {branches.length} Branch(es) available for assignment
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openModule('company_onboard', 'companies')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-green-600 hover:text-green-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-          >
-            <Building2 className="h-4 w-4" />
-            Switch Company
-          </button>
-          <button
-            type="button"
-            onClick={openAddForm}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-green-800"
-          >
-            <UserPlus className="h-4 w-4" />
-            Onboard Manager
-          </button>
-        </div>
-      </div>
-
-      {/* KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Total Managers"
-          value={managers.length}
-          subtext={activeCompany.name}
-          icon={<UserCog className="h-5 w-5" />}
-        />
-        <StatCard
-          label="Active Managers"
-          value={activeManagersCount}
-          accent="emerald"
-          icon={<UserCheck className="h-5 w-5" />}
-        />
-        <StatCard
-          label="Branches Covered"
-          value={`${coveredBranchesCount} / ${branches.length}`}
-          accent="sky"
-          icon={<Building2 className="h-5 w-5" />}
-        />
-        <StatCard
-          label="Monthly Manager Payroll"
-          value={formatINR(totalPayroll)}
-          accent="amber"
-          icon={<Wallet className="h-5 w-5" />}
-        />
-      </div>
-
       <Card title={`Onboarded Managers (${activeCompany.name})`}>
         <DataTable
           data={filteredManagers}
@@ -496,6 +408,16 @@ export const ManagerOnboardPage: React.FC = () => {
             `${m.code} ${m.name} ${m.mobile} ${m.email} ${m.designation} ${m.username} ${branchNameById[m.branchId] || ''}`
           }
           searchPlaceholder="Search manager ID, name, mobile, username, or branch..."
+          rightSlot={
+            <button
+              type="button"
+              onClick={openAddForm}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-green-800"
+            >
+              <UserPlus className="h-4 w-4" />
+              Onboard Manager
+            </button>
+          }
           exportConfig={{
             filename: `${activeCompany.code.toLowerCase()}-managers`,
             title: `Onboarded Managers — ${activeCompany.name}`,

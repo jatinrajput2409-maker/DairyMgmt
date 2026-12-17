@@ -21,6 +21,7 @@ import {
   Sun,
   Table2,
   UserCog,
+  ShieldCheck,
   UserPlus,
   Wallet,
   Wifi,
@@ -52,6 +53,11 @@ const SIDEBAR_MODULES: SidebarModule[] = [
   {
     id: 'manager_onboard',
     icon: <UserCog className="h-4 w-4" />,
+    roles: ['admin', 'superadmin'],
+  },
+  {
+    id: 'access_control',
+    icon: <ShieldCheck className="h-4 w-4" />,
     roles: ['admin', 'superadmin'],
   },
   {

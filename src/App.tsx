@@ -20,6 +20,7 @@ import {
 } from './pages/ModuleHubPages';
 import { ReportsPage } from './pages/ReportsPage';
 import { AdminAndSaasPage } from './pages/AdminAndSaasPage';
+import { AccessControlPage } from './pages/AccessControlPage';
 
 const AppRouter: React.FC = () => {
   const { activeModule, isAuthenticated } = useDairy();
@@ -36,6 +37,8 @@ const AppRouter: React.FC = () => {
         return <CompanyOnboardModule />;
       case 'manager_onboard':
         return <AdminManagerOnboardModule />;
+      case 'access_control':
+        return <AccessControlPage />;
       case 'farmer_onboard':
         return <FarmerOnboardModule />;
       case 'milk_rate_sheet':

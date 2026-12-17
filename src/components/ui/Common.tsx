@@ -269,6 +269,7 @@ export function DataTable<T>({
   searchKeys,
   searchPlaceholder = 'Search records...',
   filterSlot,
+  rightSlot,
   pageSize = 7,
   onExportCsv,
   exportConfig,
@@ -279,6 +280,7 @@ export function DataTable<T>({
   searchKeys: (row: T) => string;
   searchPlaceholder?: string;
   filterSlot?: React.ReactNode;
+  rightSlot?: React.ReactNode;
   pageSize?: number;
   onExportCsv?: (filtered: T[]) => void;
   exportConfig?: {
@@ -366,12 +368,13 @@ export function DataTable<T>({
               </button>
             )
           )}
+          {rightSlot}
         </div>
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
         <table className="w-full border-collapse text-left text-sm">
-          <thead className="bg-green-700 text-xs font-semibold uppercase tracking-wider text-white dark:bg-emerald-800 dark:text-white">
+          <thead className="bg-green-700 text-xs font-semibold capitalize tracking-wider text-white dark:bg-emerald-800 dark:text-white">
             <tr>
               {columns.map((col) => (
                 <th

@@ -47,6 +47,7 @@ import type {
   Supplier,
   TenantBusiness,
   UserRoleView,
+  UserActionPermissions,
 } from '../types/erp';
 import {
   INITIAL_AUDIT_LOGS,
@@ -228,6 +229,9 @@ interface DairyContextValue {
   offlinePendingCount: number;
   syncOfflineQueue: () => void;
   isAuthenticated: boolean;
+  userActionPermissions: UserActionPermissions;
+  toggleUserActionPermission: (userId: string, actionId: string) => void;
+  setUserActionPermissionsBatch: (userId: string, actionIds: string[], grant: boolean) => void;
   loginUser: (email: string) => void;
   logoutUser: () => void;
 
@@ -454,11 +458,53 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isOfflineMode, setIsOfflineMode] = useState<boolean>(false);
   const [offlinePendingCount, setOfflinePendingCount] = useState<number>(0);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
+  const [userActionPermissions, setUserActionPermissions] = useState<UserActionPermissions>(() => {
+    try {
+      const saved = localStorage.getItem('dairy_erp_access_control');
+      return saved ? (JSON.parse(saved) as UserActionPermissions) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const toggleUserActionPermission = (userId: string, actionId: string) => {
+    setUserActionPermissions((prev) => {
+      const current = prev[userId] || [];
+      const exists = current.includes(actionId);
+      const updated = exists ? current.filter((id) => id !== actionId) : [...current, actionId];
+      const next = { ...prev, [userId]: updated };
+      try {
+        localStorage.setItem('dairy_erp_access_control', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const setUserActionPermissionsBatch = (userId: string, actionIds: string[], grant: boolean) => {
+    setUserActionPermissions((prev) => {
+      const current = new Set(prev[userId] || []);
+      if (grant) {
+        actionIds.forEach((id) => current.add(id));
+      } else {
+        actionIds.forEach((id) => current.delete(id));
+      }
+      const next = { ...prev, [userId]: Array.from(current) };
+      try {
+        localStorage.setItem('dairy_erp_access_control', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const DEFAULT_SUBTAB: Record<MainModuleId, string> = {
     dashboard: 'overview',
     company_onboard: 'companies',
     manager_onboard: 'managers',
+    access_control: 'access',
     farmer_onboard: 'onboard',
     milk_rate_sheet: 'sheet',
     manager_collection: 'collect',
@@ -479,6 +525,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (mod === 'dashboard') setCurrentPageState('dashboard');
     else if (mod === 'company_onboard') setCurrentPageState('company_onboard');
     else if (mod === 'manager_onboard') setCurrentPageState('manager_onboard');
+    else if (mod === 'access_control') setCurrentPageState('access_control');
     else if (mod === 'reports') setCurrentPageState('reports');
     else if (mod === 'setup') setCurrentPageState('setup');
     else if (mod === 'superadmin') setCurrentPageState('admin');
@@ -497,6 +544,9 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         break;
       case 'manager_onboard':
         openModule('manager_onboard', 'managers');
+        break;
+      case 'access_control':
+        openModule('access_control', 'access');
         break;
       case 'onboard':
         if (roleView === 'manager') openModule('farmer_onboard', 'onboard');
@@ -3212,6 +3262,9 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         offlinePendingCount,
         syncOfflineQueue,
         isAuthenticated,
+        userActionPermissions,
+        toggleUserActionPermission,
+        setUserActionPermissionsBatch,
         loginUser,
         logoutUser,
         companies,
