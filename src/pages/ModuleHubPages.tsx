@@ -24,6 +24,7 @@ import { ManagerOnboardPage } from './ManagerOnboardPage';
 import { MilkCollectionPage } from './MilkCollectionPage';
 import { ManagerMilkCollectionPage } from './ManagerMilkCollectionPage';
 import { ManagerFarmerHistoryPage } from './ManagerFarmerHistoryPage';
+import { ManagerFarmerKhataPage } from './ManagerFarmerKhataPage';
 import { ManagerCentralSettingsPage } from './ManagerCentralSettingsPage';
 import { FarmerOnboardPage } from './FarmerOnboardPage';
 import { MilkRateSheetPage } from './MilkRateSheetPage';
@@ -225,11 +226,11 @@ export const AdminManagerOnboardModule: React.FC = () => {
 export const ManagerFarmerHistoryModule: React.FC = () => {
   return (
     <ModuleTabsShell
-      title="Farmer History & Financial Ledger"
+      title="Farmer History"
       tabs={[
         {
           id: 'history',
-          label: 'Farmer Khata, Payments, Feed Purchases & Milk History',
+          label: 'Milk Collection History, FAT/LR & Daily Records',
           icon: <History className="h-3.5 w-3.5" />,
         },
       ]}
@@ -237,6 +238,25 @@ export const ManagerFarmerHistoryModule: React.FC = () => {
       onTabChange={() => {}}
     >
       <ManagerFarmerHistoryPage />
+    </ModuleTabsShell>
+  );
+};
+
+export const ManagerFarmerKhataModule: React.FC = () => {
+  return (
+    <ModuleTabsShell
+      title="Farmer Khata, Payments & Purchases"
+      tabs={[
+        {
+          id: 'khata',
+          label: 'Feed Purchases, Advance & Payouts, Khata Passbook',
+          icon: <Wallet className="h-3.5 w-3.5" />,
+        },
+      ]}
+      activeTab="khata"
+      onTabChange={() => {}}
+    >
+      <ManagerFarmerKhataPage />
     </ModuleTabsShell>
   );
 };

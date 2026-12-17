@@ -93,7 +93,7 @@ export const exportToPdf = (
           h1 { margin: 0; font-size: 18px; color: #14532d; }
           .meta { font-size: 11px; color: #64748b; }
           table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-          th { background: #15803d; color: #ffffff; text-align: left; padding: 8px 10px; font-weight: 600; text-transform: uppercase; font-size: 10.5px; }
+          th { background: #15803d; color: #ffffff; text-align: left; padding: 8px 10px; font-weight: 600; text-transform: capitalize; font-size: 10.5px; }
           td { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; }
           tr:nth-child(even) td { background: #f8fafc; }
           @media print { body { padding: 8px; } }

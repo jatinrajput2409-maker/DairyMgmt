@@ -401,7 +401,7 @@ export const PosBillingPage: React.FC = () => {
         <Card title="POS Sales History & Returns">
           <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
             <table className="w-full text-left text-sm">
-              <thead className="bg-green-700 text-xs font-semibold uppercase tracking-wider text-white dark:bg-emerald-800 dark:text-white">
+              <thead className="bg-green-700 text-xs font-semibold capitalize tracking-wider text-white dark:bg-emerald-800 dark:text-white">
                 <tr>
                   <th className="px-4 py-3">Invoice</th>
                   <th className="px-4 py-3">Customer</th>

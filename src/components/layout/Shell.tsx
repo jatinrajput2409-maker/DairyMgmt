@@ -81,6 +81,11 @@ const SIDEBAR_MODULES: SidebarModule[] = [
     roles: ['manager'],
   },
   {
+    id: 'farmer_khata',
+    icon: <Wallet className="h-4 w-4" />,
+    roles: ['manager'],
+  },
+  {
     id: 'manager_settings',
     icon: <Settings className="h-4 w-4" />,
     roles: ['manager'],
@@ -314,7 +319,14 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
               {/* Role Workspace Switcher */}
               <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
-                {(['superadmin', 'admin', 'manager', 'user'] as UserRoleView[]).map((r) => (
+                {(
+                  [
+                    'superadmin',
+                    'admin',
+                    'manager',
+                    // 'user', // Staff role commented out (not deleted)
+                  ] as UserRoleView[]
+                ).map((r) => (
                   <button
                     key={r}
                     onClick={() => setRoleView(r)}
@@ -505,10 +517,7 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
         {/* Mobile Bottom Navigation for Manager */}
         {roleView === 'manager' && (
-          <nav
-            style={{ gridTemplateColumns: `repeat(${visibleModules.length}, minmax(0, 1fr))` }}
-            className="no-print fixed bottom-0 left-0 right-0 z-30 grid border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-slate-900/95"
-          >
+          <nav className="no-print fixed bottom-0 left-0 right-0 z-30 flex overflow-x-auto border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-slate-900/95">
             {visibleModules.map((mod) => {
               const active = activeModule === mod.id;
               return (
@@ -516,7 +525,7 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
                   key={mod.id}
                   type="button"
                   onClick={() => handleModuleClick(mod.id)}
-                  className={`flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold transition-colors ${
+                  className={`flex min-w-[76px] flex-1 flex-col items-center justify-center gap-1 px-1.5 py-2 text-[11px] font-semibold transition-colors ${
                     active
                       ? 'text-green-700 dark:text-emerald-400'
                       : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'

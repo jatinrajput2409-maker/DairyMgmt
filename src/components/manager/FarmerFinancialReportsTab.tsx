@@ -365,8 +365,9 @@ export const FarmerFinancialReportsTab: React.FC<{
           )
         }
       >
-        <div className="grid gap-4 lg:grid-cols-12">
-          <div className="no-print space-y-1.5 lg:col-span-4">
+        <div className="space-y-4">
+          {/* Single-row Horizontal Scrollable Report Tabs */}
+          <div className="no-print flex flex-nowrap items-stretch gap-2 overflow-x-auto pb-2">
             {REPORT_OPTIONS.map((opt) => {
               const active = reportType === opt.id;
               return (
@@ -374,15 +375,15 @@ export const FarmerFinancialReportsTab: React.FC<{
                   key={opt.id}
                   type="button"
                   onClick={() => setReportType(opt.id)}
-                  className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition ${
+                  className={`shrink-0 rounded-xl border px-3.5 py-2.5 text-left transition ${
                     active
                       ? 'border-green-700 bg-green-700 text-white shadow-xs'
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-green-50 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200'
                   }`}
                 >
-                  <p className="text-xs font-bold">{opt.label}</p>
+                  <p className="whitespace-nowrap text-xs font-bold">{opt.label}</p>
                   <p
-                    className={`mt-0.5 text-[11px] ${
+                    className={`mt-0.5 whitespace-nowrap text-[11px] ${
                       active ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
@@ -393,7 +394,7 @@ export const FarmerFinancialReportsTab: React.FC<{
             })}
           </div>
 
-          <div className="space-y-3 lg:col-span-8">
+          <div className="space-y-3">
             {/* Report Filter Bar */}
             <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/50">
               <div className="flex flex-wrap items-center gap-2">
