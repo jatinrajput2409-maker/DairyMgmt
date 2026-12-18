@@ -11,7 +11,6 @@ import {
   Ruler,
   Save,
   Search,
-  ShieldCheck,
   Tag,
   Truck,
 } from 'lucide-react';
@@ -79,27 +78,6 @@ const Card: React.FC<{
   </section>
 );
 
-// Stat cards removed: summary shown as plain text items.
-const StatCard: React.FC<{
-  label: string;
-  value: string | number;
-  subtext?: string;
-  icon?: React.ReactNode;
-  accent?: string;
-  trend?: string;
-  trendPositive?: boolean;
-  onClick?: () => void;
-}> = ({ label, value, subtext, icon }) => (
-  <div className="flex items-start gap-2.5 py-1">
-    <div className="mt-0.5 text-green-700 dark:text-emerald-400">{icon}</div>
-    <div>
-      <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{label}</p>
-      <p className="text-base font-bold text-slate-900 dark:text-white">{value}</p>
-      {subtext && <p className="text-[11px] text-slate-400 dark:text-slate-500">{subtext}</p>}
-    </div>
-  </div>
-);
-
 export const ManagerCentralSettingsPage: React.FC = () => {
   const {
     products,
@@ -123,7 +101,6 @@ export const ManagerCentralSettingsPage: React.FC = () => {
     scheduleProductPriceVersion,
     centralSettings,
     updateCentralSettings,
-    activeCentralRole,
     effectiveCentralPermissions,
     setViewerReadOnlyMode,
     branches,
@@ -409,44 +386,8 @@ export const ManagerCentralSettingsPage: React.FC = () => {
   const [invoiceDraft, setInvoiceDraft] = useState(() => centralSettings.invoice);
   const [taxDraft, setTaxDraft] = useState(() => centralSettings.tax);
 
-  const upcomingPriceCount = useMemo(
-    () => priceVersions.filter((v) => v.effectiveDate > TODAY).length,
-    [priceVersions]
-  );
-
   return (
     <div className="space-y-5">
-      {/* Top Status & KPI Summary */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Active Products / Categories"
-          value={`${products.filter((p) => p.status !== 'Inactive').length} / ${productCategories.filter((c) => c.active).length}`}
-          subtext={`${upcomingPriceCount} scheduled price change(s)`}
-          icon={<Package className="h-5 w-5" />}
-        />
-        <StatCard
-          label="Active Suppliers"
-          value={`${suppliers.filter((s) => s.active).length}`}
-          subtext={`${paymentMethods.filter((m) => m.active).length} active payment methods`}
-          accent="emerald"
-          icon={<Truck className="h-5 w-5" />}
-        />
-        <StatCard
-          label="Active Role & Access"
-          value={activeCentralRole}
-          subtext={isReadOnly ? 'Read-Only Viewer Mode' : 'Full Authorized Control'}
-          accent={isReadOnly ? 'amber' : 'sky'}
-          icon={<ShieldCheck className="h-5 w-5" />}
-        />
-        <StatCard
-          label="Invoice & Tax Prefix"
-          value={centralSettings.invoice.invoicePrefix}
-          subtext={`Feed GST ${centralSettings.tax.defaultFeedGstPct}% • Dairy ${centralSettings.tax.defaultDairyGstPct}%`}
-          accent="green"
-          icon={<FileText className="h-5 w-5" />}
-        />
-      </div>
-
       {isReadOnly && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
           <span className="inline-flex items-center gap-2">
