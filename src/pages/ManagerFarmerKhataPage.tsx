@@ -1,15 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowLeft,
   ArrowUpRight,
-  BookOpen,
   Calendar,
+  ChevronDown,
   Eye,
-  FileSpreadsheet,
-  IndianRupee,
   MinusCircle,
   Plus,
-  Receipt,
   ShoppingBag,
   Wallet,
 } from 'lucide-react';
@@ -17,7 +15,6 @@ import { useDairy } from '../context/DairyContext';
 import { Badge, Card, DataTable, formatINR } from '../components/ui/Common';
 import type {
   FarmerLedgerEntryWithBalance,
-  FarmerLedgerTransactionType,
   FarmerPaymentRecord,
   FarmerPurchase,
 } from '../types/erp';
@@ -35,15 +32,92 @@ import {
   PaymentReceiptModal,
   SettleCreditPurchaseModal,
 } from '../components/manager/FarmerLedgerModals';
-import { FarmerFinancialReportsTab } from '../components/manager/FarmerFinancialReportsTab';
 
-type PeriodMode = 'WEEKLY' | 'MONTHLY' | 'THIS_MONTH' | 'ALL' | 'CUSTOM';
-type KhataSubSection = 'PURCHASES' | 'PAYMENTS' | 'LEDGER' | 'REPORTS';
-
+type PeriodMode = 'WEEKLY' | 'MONTHLY' | 'THIS_MONTH' | 'ALL';
 const shiftDateDays = (baseIso: string, deltaDays: number) => {
   const d = new Date(`${baseIso}T00:00:00`);
   d.setDate(d.getDate() + deltaDays);
   return d.toISOString().slice(0, 10);
+};
+
+interface MultiSelectFilterProps {
+  label: string;
+  options: { value: string; label: string }[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+}
+
+const MultiSelectFilter: React.FC<MultiSelectFilterProps> = ({
+  label,
+  options,
+  selected,
+  onChange,
+}) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, []);
+
+  const toggle = (value: string) => {
+    onChange(
+      selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]
+    );
+  };
+
+  const summary = selected.length === 0 ? label : `${label}: ${selected.length}`;
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:border-green-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+      >
+        {summary}
+        <ChevronDown className={`h-3.5 w-3.5 transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="absolute left-0 z-30 mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-800">
+          <div className="flex items-center justify-between px-2 py-1">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Select {label}
+            </span>
+            {selected.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onChange([])}
+                className="text-[11px] font-semibold text-green-700 hover:underline dark:text-emerald-400"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div className="max-h-56 overflow-y-auto">
+            {options.map((o) => (
+              <label
+                key={o.value}
+                className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-slate-50 dark:hover:bg-slate-700"
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.includes(o.value)}
+                  onChange={() => toggle(o.value)}
+                  className="h-3.5 w-3.5 accent-green-700"
+                />
+                <span>{o.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export const ManagerFarmerKhataPage: React.FC = () => {
@@ -64,17 +138,12 @@ export const ManagerFarmerKhataPage: React.FC = () => {
     [farmers, selectedBranchId]
   );
 
-  const [selectedFarmerId, setSelectedFarmerId] = useState<string>(
-    visibleFarmers[0]?.id || farmers[0]?.id || ''
-  );
+  const [viewingFarmerId, setViewingFarmerId] = useState<string | null>(null);
   const [periodMode, setPeriodMode] = useState<PeriodMode>('MONTHLY');
-  const [customFrom, setCustomFrom] = useState<string>(() => shiftDateDays(TODAY, -29));
-  const [customTo, setCustomTo] = useState<string>(TODAY);
-  const [activeSection, setActiveSection] = useState<KhataSubSection>('PURCHASES');
 
   // Ledger table filters
-  const [ledgerTypeFilter, setLedgerTypeFilter] = useState<'ALL' | FarmerLedgerTransactionType>('ALL');
-  const [ledgerMethodFilter, setLedgerMethodFilter] = useState<string>('ALL');
+  const [ledgerTypeFilter, setLedgerTypeFilter] = useState<string[]>([]);
+  const [ledgerMethodFilter, setLedgerMethodFilter] = useState<string[]>([]);
   const [ledgerFromDate, setLedgerFromDate] = useState<string>('');
   const [ledgerToDate, setLedgerToDate] = useState<string>('');
 
@@ -86,8 +155,26 @@ export const ManagerFarmerKhataPage: React.FC = () => {
   const [detailEntry, setDetailEntry] = useState<FarmerLedgerEntryWithBalance | null>(null);
   const [settlingPurchase, setSettlingPurchase] = useState<FarmerPurchase | null>(null);
 
-  const selectedFarmer =
-    farmers.find((f) => f.id === selectedFarmerId) || visibleFarmers[0] || farmers[0];
+  const selectedFarmer = viewingFarmerId
+    ? farmers.find((f) => f.id === viewingFarmerId) || undefined
+    : undefined;
+
+  const farmerRows = useMemo(
+    () =>
+      visibleFarmers.map((f) => {
+        const entries = farmerLedgerEntries.filter((e) => e.farmerId === f.id);
+        const purchases = farmerPurchases.filter((p) => p.farmerId === f.id);
+        const payments = farmerPayments.filter((p) => p.farmerId === f.id);
+        return {
+          ...f,
+          summary: computeFarmerFinancialSummary(entries, purchases),
+          purchaseCount: purchases.length,
+          paymentCount: payments.length,
+          entryCount: entries.length,
+        };
+      }),
+    [visibleFarmers, farmerLedgerEntries, farmerPurchases, farmerPayments]
+  );
 
   const dateRange = useMemo(() => {
     if (periodMode === 'WEEKLY') {
@@ -99,15 +186,8 @@ export const ManagerFarmerKhataPage: React.FC = () => {
     if (periodMode === 'THIS_MONTH') {
       return { from: `${TODAY.slice(0, 7)}-01`, to: TODAY, label: 'This Month' };
     }
-    if (periodMode === 'CUSTOM') {
-      return {
-        from: customFrom || '2000-01-01',
-        to: customTo || TODAY,
-        label: `${customFrom || '...'} to ${customTo || '...'}`,
-      };
-    }
     return { from: '', to: '', label: 'All Time' };
-  }, [periodMode, customFrom, customTo]);
+  }, [periodMode]);
 
   const selectedFarmerLedgerRaw = useMemo(
     () => (selectedFarmer ? farmerLedgerEntries.filter((e) => e.farmerId === selectedFarmer.id) : []),
@@ -122,16 +202,6 @@ export const ManagerFarmerKhataPage: React.FC = () => {
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         : [],
     [farmerPurchases, selectedFarmer]
-  );
-
-  const selectedFarmerPayments = useMemo(
-    () =>
-      selectedFarmer
-        ? farmerPayments
-            .filter((p) => p.farmerId === selectedFarmer.id)
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        : [],
-    [farmerPayments, selectedFarmer]
   );
 
   const periodFinancialSummary = useMemo(
@@ -167,8 +237,10 @@ export const ManagerFarmerKhataPage: React.FC = () => {
     return ledgerRowsWithBalance.filter((row) => {
       if (effectiveFrom && row.date < effectiveFrom) return false;
       if (effectiveTo && row.date > effectiveTo) return false;
-      if (ledgerTypeFilter !== 'ALL' && row.transactionType !== ledgerTypeFilter) return false;
-      if (ledgerMethodFilter !== 'ALL' && row.paymentMethod !== ledgerMethodFilter) return false;
+      if (ledgerTypeFilter.length > 0 && !ledgerTypeFilter.includes(row.transactionType))
+        return false;
+      if (ledgerMethodFilter.length > 0 && !ledgerMethodFilter.includes(row.paymentMethod))
+        return false;
       return true;
     });
   }, [
@@ -180,44 +252,229 @@ export const ManagerFarmerKhataPage: React.FC = () => {
     ledgerMethodFilter,
   ]);
 
-  const filteredPurchases = useMemo(
-    () =>
-      selectedFarmerPurchases.filter((p) => {
-        if (dateRange.from && p.purchaseDate < dateRange.from) return false;
-        if (dateRange.to && p.purchaseDate > dateRange.to) return false;
-        return true;
-      }),
-    [selectedFarmerPurchases, dateRange]
-  );
+  if (!selectedFarmer) {
+    return (
+      <div className="space-y-5">
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Farmer Khata, Payments & Purchases
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                All farmers with khata summary. Click View to open one farmer's full details.
+              </p>
+            </div>
+            <Badge variant="green">{farmerRows.length} Farmers</Badge>
+          </div>
+        </Card>
 
-  const filteredPayments = useMemo(
-    () =>
-      selectedFarmerPayments.filter((p) => {
-        if (dateRange.from && p.paymentDate < dateRange.from) return false;
-        if (dateRange.to && p.paymentDate > dateRange.to) return false;
-        return true;
-      }),
-    [selectedFarmerPayments, dateRange]
-  );
+        <Card
+          title="All Farmers Khata Summary"
+          subtitle="Milk earnings, money paid, items bought and balance for every farmer."
+        >
+          <DataTable
+            data={farmerRows}
+            pageSize={10}
+            searchKeys={(f) => `${f.code} ${f.name} ${f.village} ${f.mobile} ${f.category}`}
+            searchPlaceholder="Search farmer code, name, village or mobile..."
+            exportConfig={{
+              filename: 'all-farmers-khata-summary',
+              title: 'All Farmers Khata Summary',
+              headers: [
+                'Code',
+                'Farmer Name',
+                'Village',
+                'Mobile',
+                'Milk Earnings ₹',
+                'Money Paid ₹',
+                'Items Bought ₹',
+                'Deductions ₹',
+                'Credit Pending ₹',
+                'Balance ₹',
+                'Status',
+              ],
+              getRows: (rows) =>
+                rows.map((r) => [
+                  r.code,
+                  r.name,
+                  r.village,
+                  r.mobile,
+                  r.summary.totalMilkEarnings,
+                  r.summary.totalPaymentsMade,
+                  r.summary.totalPurchases,
+                  r.summary.balanceDeductedPurchases + r.summary.totalOtherDeductions,
+                  r.summary.creditPendingPurchases,
+                  r.summary.rawNetBalance < 0
+                    ? `${Math.abs(r.summary.rawNetBalance)} Advance`
+                    : `${r.summary.rawNetBalance} Payable`,
+                  r.summary.rawNetBalance < 0
+                    ? 'Advance'
+                    : r.summary.rawNetBalance > 0
+                      ? 'Payable'
+                      : 'Settled',
+                ]),
+            }}
+            columns={[
+              {
+                key: 'farmer',
+                label: 'Farmer',
+                render: (f) => (
+                  <div>
+                    <p className="font-semibold text-slate-900 dark:text-white">{f.name}</p>
+                    <p className="font-mono text-[11px] text-slate-500">{f.code}</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'village',
+                label: 'Village / Mobile',
+                render: (f) => (
+                  <div className="text-xs">
+                    <p className="font-medium">{f.village}</p>
+                    <p className="text-[11px] text-slate-400">{f.mobile}</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'milk',
+                label: 'Milk Earnings',
+                align: 'right',
+                render: (f) => (
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                    {formatINR(f.summary.totalMilkEarnings)}
+                  </span>
+                ),
+              },
+              {
+                key: 'payments',
+                label: 'Money Paid',
+                align: 'right',
+                render: (f) => (
+                  <div className="text-xs">
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                      {formatINR(f.summary.totalPaymentsMade)}
+                    </span>
+                    <p className="text-[11px] text-slate-400">{f.paymentCount} payments</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'purchases',
+                label: 'Items Bought',
+                align: 'right',
+                render: (f) => (
+                  <div className="text-xs">
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                      {formatINR(f.summary.totalPurchases)}
+                    </span>
+                    <p className="text-[11px] text-slate-400">{f.purchaseCount} items</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'deductions',
+                label: 'Deductions',
+                align: 'right',
+                render: (f) => (
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {formatINR(
+                      f.summary.balanceDeductedPurchases + f.summary.totalOtherDeductions
+                    )}
+                  </span>
+                ),
+              },
+              {
+                key: 'balance',
+                label: 'Balance',
+                align: 'right',
+                render: (f) => (
+                  <div className="whitespace-nowrap">
+                    <span
+                      className={`font-extrabold ${
+                        f.summary.rawNetBalance < 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : f.summary.rawNetBalance > 0
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {formatINR(Math.abs(f.summary.rawNetBalance))}
+                    </span>
+                    <p className="text-[10px] text-slate-400">
+                      {f.summary.rawNetBalance < 0
+                        ? 'Advance'
+                        : f.summary.rawNetBalance > 0
+                          ? 'Payable'
+                          : 'Settled'}
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                key: 'action',
+                label: 'Action',
+                align: 'right',
+                render: (f) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewingFarmerId(f.id);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    View
+                  </button>
+                ),
+              },
+            ]}
+          />
+        </Card>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-5">
-      {/* Farmer Selector, Period Filter & Quick Khata Actions */}
-      <Card>
-        <div className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-12">
+    <div className="space-y-3">
+      {/* Simple Balance Summary: one clear answer for the farmer */}
+      <Card className="[&>div]:p-3">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-start justify-between gap-1.5">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {selectedFarmer.name} ({selectedFarmer.code}) — Khata Summary
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Bank {selectedFarmer.bankAccount}
+              </p>
+            </div>
+          <button
+            type="button"
+            onClick={() => setViewingFarmerId(null)}
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-green-600 hover:text-green-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to All Farmers
+          </button>
+          </div>
+
+          <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
+<div className="grid gap-3 lg:grid-cols-12">
             <div className="lg:col-span-6">
               <FarmerSelectorDropdown
                 farmers={visibleFarmers}
                 selectedFarmer={selectedFarmer}
-                onSelect={setSelectedFarmerId}
+                onSelect={(id) => {
+                  setViewingFarmerId(id);
+                }}
               />
             </div>
 
             <div className="space-y-1.5 lg:col-span-6">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Khata Period
+                  Show records for
                 </label>
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
                   <Calendar className="h-3.5 w-3.5" />
@@ -227,18 +484,17 @@ export const ManagerFarmerKhataPage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    { id: 'WEEKLY', label: 'Weekly (7 Days)' },
-                    { id: 'MONTHLY', label: 'Monthly (30 Days)' },
+                    { id: 'WEEKLY', label: 'Last 7 Days' },
+                    { id: 'MONTHLY', label: 'Last 30 Days' },
                     { id: 'THIS_MONTH', label: 'This Month' },
-                    { id: 'ALL', label: 'All' },
-                    { id: 'CUSTOM', label: 'Custom' },
+                    { id: 'ALL', label: 'All Time' },
                   ] as { id: PeriodMode; label: string }[]
                 ).map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => setPeriodMode(p.id)}
-                    className={`rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
                       periodMode === p.id
                         ? 'bg-green-700 text-white shadow-xs'
                         : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-green-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
@@ -248,577 +504,176 @@ export const ManagerFarmerKhataPage: React.FC = () => {
                   </button>
                 ))}
               </div>
+            </div>
+          </div>
+          </div>
 
-              {periodMode === 'CUSTOM' && (
-                <div className="grid grid-cols-2 gap-2 pt-1 sm:max-w-sm">
-                  <input
-                    type="date"
-                    value={customFrom}
-                    onChange={(e) => setCustomFrom(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800"
-                  />
-                  <input
-                    type="date"
-                    value={customTo}
-                    onChange={(e) => setCustomTo(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800"
-                  />
-                </div>
-              )}
+          {lifetimeFinancialSummary.advanceReceivable > 0 ? (
+            <div className="flex flex-col gap-3 rounded-2xl border-2 border-rose-300 bg-rose-50 p-4 lg:flex-row lg:items-center lg:justify-between dark:border-rose-800 dark:bg-rose-950/30">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-rose-800 dark:text-rose-300">
+                  Farmer took extra money in advance
+                </p>
+                <p className="mt-1 text-2xl font-extrabold text-rose-700 dark:text-rose-400">
+                  {formatINR(lifetimeFinancialSummary.advanceReceivable)}
+                </p>
+                <p className="mt-1 text-[11px] text-rose-800/80 dark:text-rose-300/80">
+                  This amount will be cut from future milk earnings.
+                </p>
+              </div>
+              <div className="no-print w-full space-y-1.5 lg:w-[360px] lg:shrink-0">
+              <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  disabled={!effectiveLedgerPermissions.canAddPurchase}
+                  onClick={() => setPurchaseModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-left transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40"
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300">
+                    <Plus className="h-3 w-3" />
+                  </span>
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+                    <span className="truncate text-[11px] font-bold leading-none text-rose-700 dark:text-rose-300">
+                      1. Add Item (Saman)
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!effectiveLedgerPermissions.canRecordPayment}
+                  onClick={() => setPayModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-green-700 px-2 py-1 text-left text-white transition hover:bg-green-800 disabled:opacity-50"
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-green-600 text-white">
+                    <Wallet className="h-3 w-3" />
+                  </span>
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+                    <span className="truncate text-[11px] font-bold leading-none">
+                      2. Pay Money
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 lg:flex-row lg:items-center lg:justify-between dark:border-amber-800 dark:bg-amber-950/30">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-amber-900 dark:text-amber-300">
+                  Total money to pay this farmer
+                </p>
+                <p className="mt-1 text-2xl font-extrabold text-amber-700 dark:text-amber-400">
+                  {formatINR(lifetimeFinancialSummary.netBalancePayable)}
+                </p>
+              </div>
+              <div className="no-print w-full space-y-1.5 lg:w-[360px] lg:shrink-0">
+              <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  disabled={!effectiveLedgerPermissions.canAddPurchase}
+                  onClick={() => setPurchaseModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-left transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40"
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300">
+                    <Plus className="h-3 w-3" />
+                  </span>
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+                    <span className="truncate text-[11px] font-bold leading-none text-rose-700 dark:text-rose-300">
+                      1. Add Item (Saman)
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!effectiveLedgerPermissions.canRecordPayment}
+                  onClick={() => setPayModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-green-700 px-2 py-1 text-left text-white transition hover:bg-green-800 disabled:opacity-50"
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-green-600 text-white">
+                    <Wallet className="h-3 w-3" />
+                  </span>
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+                    <span className="truncate text-[11px] font-bold leading-none">
+                      2. Pay Money
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            </div>
+          )}
+
+          {/* Simple Steps: 1. See balance  2. Do action */}
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
+              <div className="flex items-center justify-between text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                <span>Milk Earnings</span>
+                <ArrowDownLeft className="h-4 w-4 text-emerald-600" />
+              </div>
+              <p className="mt-1 text-lg font-extrabold text-emerald-700 dark:text-emerald-400">
+                {formatINR(periodFinancialSummary.totalMilkEarnings)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                All time: {formatINR(lifetimeFinancialSummary.totalMilkEarnings)}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-3 dark:border-rose-900 dark:bg-rose-950/20">
+              <div className="flex items-center justify-between text-xs font-semibold text-rose-800 dark:text-rose-300">
+                <span>Money Paid to Farmer</span>
+                <ArrowUpRight className="h-4 w-4 text-rose-600" />
+              </div>
+              <p className="mt-1 text-lg font-extrabold text-rose-600 dark:text-rose-400">
+                {formatINR(periodFinancialSummary.totalPaymentsMade)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                All time: {formatINR(lifetimeFinancialSummary.totalPaymentsMade)}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-rose-200/80 bg-rose-50/30 p-3 dark:border-rose-900 dark:bg-rose-950/15">
+              <div className="flex items-center justify-between text-xs font-semibold text-rose-800 dark:text-rose-300">
+                <span>Items Bought by Farmer</span>
+                <ShoppingBag className="h-4 w-4 text-rose-500" />
+              </div>
+              <p className="mt-1 text-lg font-extrabold text-rose-600 dark:text-rose-400">
+                {formatINR(periodFinancialSummary.totalPurchases)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Cut from khata: {formatINR(lifetimeFinancialSummary.balanceDeductedPurchases)} •
+                Cash/UPI: {formatINR(lifetimeFinancialSummary.cashUpiPurchases)}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <span>Money Cut (Deduction)</span>
+                <MinusCircle className="h-4 w-4 text-rose-500" />
+              </div>
+              <p className="mt-1 text-lg font-extrabold text-rose-600 dark:text-rose-400">
+                {formatINR(periodFinancialSummary.totalOtherDeductions)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                All time: {formatINR(lifetimeFinancialSummary.totalOtherDeductions)}
+                {lifetimeFinancialSummary.creditPendingPurchases > 0 && (
+                  <span className="ml-1 font-semibold text-amber-700 dark:text-amber-400">
+                    • Credit pending: {formatINR(lifetimeFinancialSummary.creditPendingPurchases)}
+                  </span>
+                )}
+              </p>
             </div>
           </div>
 
-          {/* Primary Actions Bar */}
-          <div className="no-print flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3 dark:border-slate-800">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-semibold text-slate-700 dark:text-slate-200">
-                Khata Actions:
-              </span>
-              {selectedFarmer && (
-                <span>
-                  {selectedFarmer.code} • Bank {selectedFarmer.bankAccount}
-                </span>
-              )}
-              {lifetimeFinancialSummary.advanceReceivable > 0 && (
-                <Badge variant="red">
-                  Advance Due: {formatINR(lifetimeFinancialSummary.advanceReceivable)}
-                </Badge>
-              )}
-              {lifetimeFinancialSummary.netBalancePayable > 0 && (
-                <Badge variant="amber">
-                  Payable: {formatINR(lifetimeFinancialSummary.netBalancePayable)}
-                </Badge>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={!effectiveLedgerPermissions.canAddPurchase}
-                onClick={() => setPurchaseModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Farmer Purchase
-              </button>
-              <button
-                type="button"
-                disabled={!effectiveLedgerPermissions.canAddDeduction}
-                onClick={() => setDeductionModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
-              >
-                <MinusCircle className="h-3.5 w-3.5" />
-                Deduction / Adjustment
-              </button>
-              <button
-                type="button"
-                disabled={!effectiveLedgerPermissions.canRecordPayment}
-                onClick={() => setPayModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-green-800 disabled:opacity-50"
-              >
-                <Wallet className="h-3.5 w-3.5" />
-                Pay / Advance Farmer
-              </button>
-            </div>
-          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            This period net: {formatINR(periodFinancialSummary.netBalancePayable)}
+          </p>
         </div>
       </Card>
 
-      {/* Financial Summary Cards */}
-      <Card
-        title="Farmer Financial Summary (Khata, Advances & Purchases)"
-        subtitle={
-          selectedFarmer
-            ? `${selectedFarmer.name} (${selectedFarmer.code}) • Period: ${dateRange.label} vs Lifetime Totals`
-            : undefined
-        }
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-3.5 dark:border-emerald-900 dark:bg-emerald-950/30">
-            <div className="flex items-center justify-between text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-              <span>Total Milk Earnings</span>
-              <ArrowDownLeft className="h-4 w-4 text-emerald-600" />
-            </div>
-            <p className="mt-1.5 text-xl font-extrabold text-emerald-700 dark:text-emerald-400">
-              {formatINR(periodFinancialSummary.totalMilkEarnings)}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Lifetime:{' '}
-              <strong className="text-emerald-700 dark:text-emerald-300">
-                {formatINR(lifetimeFinancialSummary.totalMilkEarnings)}
-              </strong>
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-rose-200/80 bg-rose-50/40 p-3.5 dark:border-rose-900 dark:bg-rose-950/20">
-            <div className="flex items-center justify-between text-xs font-semibold text-rose-800 dark:text-rose-300">
-              <span>Payments & Advances</span>
-              <ArrowUpRight className="h-4 w-4 text-rose-600" />
-            </div>
-            <p className="mt-1.5 text-xl font-extrabold text-rose-600 dark:text-rose-400">
-              {formatINR(periodFinancialSummary.totalPaymentsMade)}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Lifetime:{' '}
-              <strong className="text-rose-600 dark:text-rose-300">
-                {formatINR(lifetimeFinancialSummary.totalPaymentsMade)}
-              </strong>
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-rose-200/80 bg-rose-50/30 p-3.5 dark:border-rose-900 dark:bg-rose-950/15">
-            <div className="flex items-center justify-between text-xs font-semibold text-rose-800 dark:text-rose-300">
-              <span>Feed & Product Purchases</span>
-              <ShoppingBag className="h-4 w-4 text-rose-500" />
-            </div>
-            <p className="mt-1.5 text-xl font-extrabold text-rose-600 dark:text-rose-400">
-              {formatINR(periodFinancialSummary.totalPurchases)}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Khata Deducted:{' '}
-              <strong>{formatINR(lifetimeFinancialSummary.balanceDeductedPurchases)}</strong> •
-              Cash/UPI: {formatINR(lifetimeFinancialSummary.cashUpiPurchases)}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
-              <span>Other Deductions</span>
-              <MinusCircle className="h-4 w-4 text-rose-500" />
-            </div>
-            <p className="mt-1.5 text-xl font-extrabold text-rose-600 dark:text-rose-400">
-              {formatINR(periodFinancialSummary.totalOtherDeductions)}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Lifetime:{' '}
-              <strong>{formatINR(lifetimeFinancialSummary.totalOtherDeductions)}</strong>
-              {lifetimeFinancialSummary.creditPendingPurchases > 0 && (
-                <span className="ml-1 font-semibold text-amber-700 dark:text-amber-400">
-                  • Credit Due: {formatINR(lifetimeFinancialSummary.creditPendingPurchases)}
-                </span>
-              )}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/80 p-3.5 dark:border-amber-800 dark:bg-amber-950/30">
-            <div className="flex items-center justify-between text-xs font-bold text-amber-900 dark:text-amber-300">
-              <span>Net Balance Payable</span>
-              <Wallet className="h-4 w-4 text-amber-700 dark:text-amber-400" />
-            </div>
-            <p className="mt-1.5 text-xl font-extrabold text-amber-700 dark:text-amber-400">
-              {formatINR(lifetimeFinancialSummary.netBalancePayable)}
-            </p>
-            <p className="mt-1 text-[11px] text-amber-800/80 dark:text-amber-300/80">
-              Period Net: {formatINR(periodFinancialSummary.netBalancePayable)}
-            </p>
-          </div>
-
-          <div
-            className={`rounded-2xl border p-3.5 ${
-              lifetimeFinancialSummary.advanceReceivable > 0
-                ? 'border-rose-300 bg-rose-50/80 dark:border-rose-800 dark:bg-rose-950/30'
-                : 'border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900'
-            }`}
-          >
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
-              <span>Advance / Receivable</span>
-              <IndianRupee className="h-4 w-4 text-amber-600" />
-            </div>
-            <p
-              className={`mt-1.5 text-xl font-extrabold ${
-                lifetimeFinancialSummary.advanceReceivable > 0
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-emerald-600 dark:text-emerald-400'
-              }`}
-            >
-              {formatINR(lifetimeFinancialSummary.advanceReceivable)}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              {lifetimeFinancialSummary.advanceReceivable > 0
-                ? 'Recoverable from future milk'
-                : 'No excess advance due'}
-            </p>
-          </div>
-        </div>
-      </Card>
-
-      {/* Section Navigation Tabs inside Khata & Payments */}
-      <div className="no-print flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        {(
-          [
-            {
-              id: 'PURCHASES',
-              label: `Feed & Product Purchases (${filteredPurchases.length})`,
-              icon: <ShoppingBag className="h-3.5 w-3.5" />,
-            },
-            {
-              id: 'PAYMENTS',
-              label: `Payments & Advances (${filteredPayments.length})`,
-              icon: <Receipt className="h-3.5 w-3.5" />,
-            },
-            {
-              id: 'LEDGER',
-              label: `Farmer Khata Ledger (${filteredLedgerRows.length})`,
-              icon: <BookOpen className="h-3.5 w-3.5" />,
-            },
-            {
-              id: 'REPORTS',
-              label: 'All Farmers Khata Report',
-              icon: <FileSpreadsheet className="h-3.5 w-3.5" />,
-            },
-          ] as { id: KhataSubSection; label: string; icon: React.ReactNode }[]
-        ).map((tab) => {
-          const active = activeSection === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSection(tab.id)}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
-                active
-                  ? 'bg-green-700 text-white shadow-xs dark:bg-emerald-700'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              {tab.icon}
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* SECTION 1: FEED & PRODUCT PURCHASES */}
-      {activeSection === 'PURCHASES' && (
-        <Card
-          title="Farmer Feed & Product Purchases"
-          subtitle="Cattle feed, khal, fodder, supplements & custom products linked with inventory & khata"
-          action={
-            <button
-              type="button"
-              disabled={!effectiveLedgerPermissions.canAddPurchase}
-              onClick={() => setPurchaseModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-green-800 disabled:opacity-50"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Farmer Purchase
-            </button>
-          }
-        >
-          <DataTable
-            data={filteredPurchases}
-            searchKeys={(p) =>
-              `${p.purchaseNo} ${p.productName} ${p.category} ${p.paymentType} ${p.remarks}`
-            }
-            searchPlaceholder="Search purchase no, product, category, or payment type..."
-            exportConfig={{
-              filename: `${selectedFarmer?.code || 'farmer'}-feed-purchases`,
-              title: `${selectedFarmer?.name || 'Farmer'} Feed & Product Purchases`,
-              headers: [
-                'Purchase No',
-                'Date',
-                'Category',
-                'Product Name',
-                'Qty',
-                'Unit',
-                'Unit Price ₹',
-                'Total ₹',
-                'Payment Type',
-                'Inventory Update',
-                'Status',
-              ],
-              getRows: (rows) =>
-                rows.map((r) => [
-                  r.purchaseNo,
-                  r.purchaseDate,
-                  r.category,
-                  r.productName,
-                  r.quantity,
-                  r.unit,
-                  r.unitPrice,
-                  r.totalAmount,
-                  r.paymentType,
-                  r.stockAdded
-                    ? `+${r.baseQtyAdded ?? r.quantity} ${r.baseUnitAdded ?? r.unit}`
-                    : r.stockDeducted
-                      ? 'Legacy Linked'
-                      : 'Custom',
-                  r.status,
-                ]),
-            }}
-            columns={[
-              {
-                key: 'purchaseNo',
-                label: 'Purchase / Date',
-                render: (p) => (
-                  <div>
-                    <span className="font-mono text-xs font-bold text-green-700 dark:text-emerald-400">
-                      {p.purchaseNo}
-                    </span>
-                    <p className="text-[11px] text-slate-400">{p.purchaseDate}</p>
-                  </div>
-                ),
-              },
-              {
-                key: 'product',
-                label: 'Product & Category',
-                render: (p) => (
-                  <div>
-                    <p className="font-semibold text-slate-900 dark:text-white">
-                      {p.productName}
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      {p.category} •{' '}
-                      {p.stockAdded
-                        ? `Stock +${p.baseQtyAdded ?? p.quantity} ${p.baseUnitAdded ?? p.unit}`
-                        : p.stockDeducted
-                          ? 'Inventory Linked'
-                          : 'Custom Item'}
-                    </p>
-                  </div>
-                ),
-              },
-              {
-                key: 'qty',
-                label: 'Qty & Rate',
-                align: 'right',
-                render: (p) => (
-                  <div className="text-xs">
-                    <span className="font-bold">
-                      {p.quantity} {p.unit}
-                    </span>
-                    {p.baseQtyAdded && p.baseUnitAdded && p.baseUnitAdded !== p.unit && (
-                      <p className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                        +{p.baseQtyAdded} {p.baseUnitAdded}
-                      </p>
-                    )}
-                    <p className="text-[11px] text-slate-400">@ {formatINR(p.unitPrice)}</p>
-                  </div>
-                ),
-              },
-              {
-                key: 'total',
-                label: 'Total ₹',
-                align: 'right',
-                render: (p) => (
-                  <span className="font-bold text-rose-600 dark:text-rose-400">
-                    {formatINR(p.totalAmount)}
-                  </span>
-                ),
-              },
-              {
-                key: 'payType',
-                label: 'Payment Type',
-                render: (p) => (
-                  <div className="flex flex-col gap-1">
-                    <Badge
-                      variant={
-                        p.paymentType === 'Deduct From Farmer Milk Balance'
-                          ? 'red'
-                          : p.paymentType === 'Credit / Pending' && !p.creditSettled
-                            ? 'amber'
-                            : 'green'
-                      }
-                    >
-                      {p.paymentType}
-                    </Badge>
-                    {p.paymentType === 'Credit / Pending' && p.creditSettled && (
-                      <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                        Settled ({p.settledMethod})
-                      </span>
-                    )}
-                  </div>
-                ),
-              },
-              {
-                key: 'status',
-                label: 'Status / Action',
-                align: 'right',
-                render: (p) =>
-                  p.status === 'Reversed' ? (
-                    <Badge variant="red">Reversed</Badge>
-                  ) : p.paymentType === 'Credit / Pending' && !p.creditSettled ? (
-                    <button
-                      type="button"
-                      onClick={() => setSettlingPurchase(p)}
-                      className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
-                    >
-                      Settle Credit
-                    </button>
-                  ) : (
-                    <Badge variant="slate">{p.addedBy}</Badge>
-                  ),
-              },
-            ]}
-          />
-        </Card>
-      )}
-
-      {/* SECTION 2: FARMER PAYMENTS & ADVANCES */}
-      {activeSection === 'PAYMENTS' && (
-        <Card
-          title="Farmer Payments, Advances & Receipts"
-          subtitle="Record regular payouts or advance payments via Cash, UPI & Bank Transfer with printable receipts"
-          action={
-            <button
-              type="button"
-              disabled={!effectiveLedgerPermissions.canRecordPayment}
-              onClick={() => setPayModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-green-800 disabled:opacity-50"
-            >
-              <Wallet className="h-3.5 w-3.5" />
-              Pay / Advance Farmer
-            </button>
-          }
-        >
-          <DataTable
-            data={filteredPayments}
-            searchKeys={(p) =>
-              `${p.receiptNo} ${p.voucherNo} ${p.method} ${p.reference} ${p.remarks}`
-            }
-            searchPlaceholder="Search receipt, voucher, method, or UTR reference..."
-            exportConfig={{
-              filename: `${selectedFarmer?.code || 'farmer'}-payments`,
-              title: `${selectedFarmer?.name || 'Farmer'} Payment History`,
-              headers: [
-                'Receipt No',
-                'Voucher No',
-                'Date',
-                'Method',
-                'Reference',
-                'Amount ₹',
-                'Prev Balance ₹',
-                'Remaining Balance ₹',
-                'Status',
-                'Added By',
-              ],
-              getRows: (rows) =>
-                rows.map((r) => [
-                  r.receiptNo,
-                  r.voucherNo,
-                  r.paymentDate,
-                  r.method,
-                  r.reference,
-                  r.amount,
-                  r.previousBalance,
-                  r.remainingBalance,
-                  r.status,
-                  r.addedBy,
-                ]),
-            }}
-            columns={[
-              {
-                key: 'receipt',
-                label: 'Receipt / Voucher',
-                render: (p) => (
-                  <div>
-                    <span className="font-mono text-xs font-bold text-green-700 dark:text-emerald-400">
-                      {p.receiptNo}
-                    </span>
-                    <p className="font-mono text-[11px] text-slate-400">
-                      {p.voucherNo} • {p.paymentDate}
-                    </p>
-                  </div>
-                ),
-              },
-              {
-                key: 'method',
-                label: 'Method & Reference',
-                render: (p) => (
-                  <div className="text-xs">
-                    <Badge variant="blue">{p.method}</Badge>
-                    <p className="mt-0.5 font-mono text-[11px] text-slate-500">{p.reference}</p>
-                  </div>
-                ),
-              },
-              {
-                key: 'amount',
-                label: 'Paid Amount',
-                align: 'right',
-                render: (p) => (
-                  <span
-                    className={`font-extrabold ${
-                      p.status === 'Reversed'
-                        ? 'line-through text-slate-400'
-                        : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  >
-                    {formatINR(p.amount)}
-                  </span>
-                ),
-              },
-              {
-                key: 'balance',
-                label: 'Remaining Bal',
-                align: 'right',
-                render: (p) => (
-                  <span
-                    className={`text-xs font-semibold ${
-                      p.remainingBalance < 0 ? 'text-rose-600 dark:text-rose-400' : ''
-                    }`}
-                  >
-                    {p.remainingBalance < 0
-                      ? `${formatINR(Math.abs(p.remainingBalance))} Adv`
-                      : formatINR(p.remainingBalance)}
-                  </span>
-                ),
-              },
-              {
-                key: 'remarks',
-                label: 'Remarks / By',
-                render: (p) => (
-                  <div className="text-xs">
-                    <p className="max-w-xs truncate">{p.remarks}</p>
-                    <p className="text-[11px] text-slate-400">{p.addedBy}</p>
-                  </div>
-                ),
-              },
-              {
-                key: 'action',
-                label: 'Receipt',
-                align: 'right',
-                render: (p) => (
-                  <button
-                    type="button"
-                    onClick={() => setReceiptPayment(p)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                  >
-                    <Receipt className="h-3.5 w-3.5" />
-                    Receipt
-                  </button>
-                ),
-              },
-            ]}
-          />
-        </Card>
-      )}
-
-      {/* SECTION 3: FARMER LEDGER PASSBOOK */}
-      {activeSection === 'LEDGER' && (
-        <Card
-          title="Farmer Financial Ledger (Passbook)"
-          subtitle={
-            selectedFarmer
-              ? `Complete chronological credit/debit ledger for ${selectedFarmer.name} (${selectedFarmer.code})`
-              : undefined
-          }
-          action={
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <Badge variant="green">
-                Credits:{' '}
-                {formatINR(
-                  periodFinancialSummary.totalMilkEarnings + periodFinancialSummary.totalRefunds
-                )}
-              </Badge>
-              <Badge variant="red">
-                Debits:{' '}
-                {formatINR(
-                  periodFinancialSummary.totalPaymentsMade +
-                    periodFinancialSummary.balanceDeductedPurchases +
-                    periodFinancialSummary.totalOtherDeductions
-                )}
-              </Badge>
-            </div>
-          }
-        >
+      {/* FARMER LEDGER PASSBOOK */}
+      <Card className="[&>div]:p-3">
           <DataTable
             data={filteredLedgerRows}
             pageSize={10}
@@ -859,35 +714,27 @@ export const ManagerFarmerKhataPage: React.FC = () => {
             }}
             filterSlot={
               <div className="flex flex-wrap items-center gap-1.5">
-                <select
-                  value={ledgerTypeFilter}
-                  onChange={(e) =>
-                    setLedgerTypeFilter(e.target.value as 'ALL' | FarmerLedgerTransactionType)
-                  }
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
-                >
-                  <option value="ALL">All Types</option>
-                  <option value="Milk Earnings">Milk Earnings</option>
-                  <option value="Farmer Payment">Farmer Payment</option>
-                  <option value="Feed Purchase">Feed Purchase</option>
-                  <option value="Product Purchase">Product Purchase</option>
-                  <option value="Other Deduction">Other Deduction</option>
-                  <option value="Refund">Refund</option>
-                  <option value="Adjustment">Adjustment</option>
-                </select>
+                <MultiSelectFilter
+                  label="All Types"
+                  options={[
+                    'Milk Earnings',
+                    'Farmer Payment',
+                    'Feed Purchase',
+                    'Product Purchase',
+                    'Other Deduction',
+                    'Refund',
+                    'Adjustment',
+                  ].map((t) => ({ value: t, label: t }))}
+                  selected={ledgerTypeFilter}
+                  onChange={setLedgerTypeFilter}
+                />
 
-                <select
-                  value={ledgerMethodFilter}
-                  onChange={(e) => setLedgerMethodFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
-                >
-                  <option value="ALL">All Methods</option>
-                  {availablePaymentMethods.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                <MultiSelectFilter
+                  label="All Methods"
+                  options={availablePaymentMethods.map((m) => ({ value: m, label: m }))}
+                  selected={ledgerMethodFilter}
+                  onChange={setLedgerMethodFilter}
+                />
 
                 <input
                   type="date"
@@ -905,15 +752,15 @@ export const ManagerFarmerKhataPage: React.FC = () => {
                 />
                 {(ledgerFromDate ||
                   ledgerToDate ||
-                  ledgerTypeFilter !== 'ALL' ||
-                  ledgerMethodFilter !== 'ALL') && (
+                  ledgerTypeFilter.length > 0 ||
+                  ledgerMethodFilter.length > 0) && (
                   <button
                     type="button"
                     onClick={() => {
                       setLedgerFromDate('');
                       setLedgerToDate('');
-                      setLedgerTypeFilter('ALL');
-                      setLedgerMethodFilter('ALL');
+                      setLedgerTypeFilter([]);
+                      setLedgerMethodFilter([]);
                     }}
                     className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
                   >
@@ -1073,15 +920,6 @@ export const ManagerFarmerKhataPage: React.FC = () => {
             ]}
           />
         </Card>
-      )}
-
-      {/* SECTION 4: ALL FARMERS KHATA REPORT */}
-      {activeSection === 'REPORTS' && (
-        <FarmerFinancialReportsTab
-          selectedFarmer={selectedFarmer}
-          visibleFarmers={visibleFarmers}
-        />
-      )}
 
       {/* Financial Ledger Modals */}
       <AddFarmerPurchaseModal
