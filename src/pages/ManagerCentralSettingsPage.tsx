@@ -451,7 +451,6 @@ export const ManagerCentralSettingsPage: React.FC = () => {
             <div className="space-y-5">
               <Card
                 title="Product Management & Effective Pricing"
-                subtitle="Changes synchronize across Farmer Purchases, POS Billing & Stock. Old transactions stay historically locked."
                 action={
                   <button
                     type="button"
