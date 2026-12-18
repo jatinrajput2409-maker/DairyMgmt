@@ -505,6 +505,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     company_onboard: 'companies',
     manager_onboard: 'managers',
     access_control: 'access',
+    my_profile: 'profile',
     farmer_onboard: 'onboard',
     milk_rate_sheet: 'sheet',
     manager_collection: 'collect',
@@ -527,6 +528,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     else if (mod === 'company_onboard') setCurrentPageState('company_onboard');
     else if (mod === 'manager_onboard') setCurrentPageState('manager_onboard');
     else if (mod === 'access_control') setCurrentPageState('access_control');
+    else if (mod === 'my_profile') setCurrentPageState('my_profile');
     else if (mod === 'reports') setCurrentPageState('reports');
     else if (mod === 'setup') setCurrentPageState('setup');
     else if (mod === 'superadmin') setCurrentPageState('admin');
@@ -548,6 +550,9 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         break;
       case 'access_control':
         openModule('access_control', 'access');
+        break;
+      case 'my_profile':
+        openModule('my_profile', 'profile');
         break;
       case 'onboard':
         if (roleView === 'manager') openModule('farmer_onboard', 'onboard');

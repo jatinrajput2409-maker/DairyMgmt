@@ -13,7 +13,6 @@ import {
   ManagerCentralSettingsModule,
   ManagerFarmerHistoryModule,
   ManagerFarmerKhataModule,
-  ManagerOnboardModule as FarmerOnboardModule,
   ManagerOnboardModule,
   ManagerRateSheetModule,
   ProcurementModule,
@@ -23,6 +22,7 @@ import {
 import { ReportsPage } from './pages/ReportsPage';
 import { AdminAndSaasPage } from './pages/AdminAndSaasPage';
 import { AccessControlPage } from './pages/AccessControlPage';
+import { MyProfilePage } from './pages/MyProfilePage';
 
 const AppRouter: React.FC = () => {
   const { activeModule, isAuthenticated } = useDairy();
@@ -41,6 +41,8 @@ const AppRouter: React.FC = () => {
         return <AdminManagerOnboardModule />;
       case 'access_control':
         return <AccessControlPage />;
+      case 'my_profile':
+        return <MyProfilePage />;
       case 'farmer_onboard':
         return <ManagerOnboardModule />;
       case 'milk_rate_sheet':

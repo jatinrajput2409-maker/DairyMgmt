@@ -41,6 +41,11 @@ interface SidebarModule {
 
 const SIDEBAR_MODULES: SidebarModule[] = [
   {
+    id: 'my_profile',
+    icon: <UserCog className="h-4 w-4" />,
+    roles: ['superadmin', 'admin', 'manager'],
+  },
+  {
     id: 'dashboard',
     icon: <LayoutDashboard className="h-4 w-4" />,
     roles: ['superadmin', 'admin', 'user'],
@@ -63,50 +68,38 @@ const SIDEBAR_MODULES: SidebarModule[] = [
   {
     id: 'farmer_onboard',
     icon: <UserPlus className="h-4 w-4" />,
-    roles: ['manager'],
+    roles: ['manager', 'admin', 'superadmin'],
   },
   {
     id: 'milk_rate_sheet',
     icon: <Table2 className="h-4 w-4" />,
-    roles: ['manager'],
+    roles: ['manager', 'admin', 'superadmin'],
   },
   {
     id: 'manager_collection',
     icon: <Droplets className="h-4 w-4" />,
-    roles: ['manager'],
+    roles: ['manager', 'admin', 'superadmin'],
   },
   {
     id: 'farmer_history',
     icon: <History className="h-4 w-4" />,
-    roles: ['manager'],
+    roles: ['manager', 'admin', 'superadmin'],
   },
   {
     id: 'farmer_khata',
     icon: <Wallet className="h-4 w-4" />,
-    roles: ['manager'],
+    roles: ['manager', 'admin', 'superadmin'],
   },
   {
     id: 'manager_settings',
     icon: <Settings className="h-4 w-4" />,
-    roles: ['manager'],
+    roles: ['manager', 'admin', 'superadmin'],
   },
   {
     id: 'superadmin',
     icon: <Crown className="h-4 w-4" />,
     subCount: 4,
     roles: ['superadmin', 'admin'],
-  },
-  {
-    id: 'procurement',
-    icon: <Droplets className="h-4 w-4" />,
-    subCount: 6,
-    roles: ['admin', 'user'],
-  },
-  {
-    id: 'sales',
-    icon: <ShoppingCart className="h-4 w-4" />,
-    subCount: 3,
-    roles: ['admin', 'user'],
   },
   {
     id: 'inventory_plant',
