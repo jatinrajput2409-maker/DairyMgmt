@@ -331,13 +331,6 @@ export const ManagerFarmerKhataPage: React.FC = () => {
             ? `${selectedFarmer.name} (${selectedFarmer.code}) • Period: ${dateRange.label} vs Lifetime Totals`
             : undefined
         }
-        action={
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <Badge variant="green">Credit (+)</Badge>
-            <Badge variant="red">Debit (-)</Badge>
-            <Badge variant="amber">Pending Payable</Badge>
-          </div>
-        }
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-3.5 dark:border-emerald-900 dark:bg-emerald-950/30">
@@ -445,42 +438,6 @@ export const ManagerFarmerKhataPage: React.FC = () => {
                 : 'No excess advance due'}
             </p>
           </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
-          <span>
-            <strong>Lifetime Ledger Formula:</strong> Earnings (
-            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-              +{formatINR(lifetimeFinancialSummary.totalMilkEarnings)}
-            </span>
-            ) − Payments & Advances (
-            <span className="font-semibold text-rose-600 dark:text-rose-400">
-              {formatINR(lifetimeFinancialSummary.totalPaymentsMade)}
-            </span>
-            ) − Balance-Deducted Purchases (
-            <span className="font-semibold text-rose-600 dark:text-rose-400">
-              {formatINR(lifetimeFinancialSummary.balanceDeductedPurchases)}
-            </span>
-            ) − Other Deductions (
-            <span className="font-semibold text-rose-600 dark:text-rose-400">
-              {formatINR(lifetimeFinancialSummary.totalOtherDeductions)}
-            </span>
-            ) ={' '}
-            <strong
-              className={
-                lifetimeFinancialSummary.rawNetBalance >= 0
-                  ? 'text-amber-700 dark:text-amber-400'
-                  : 'text-rose-600 dark:text-rose-400'
-              }
-            >
-              {lifetimeFinancialSummary.rawNetBalance >= 0
-                ? `${formatINR(lifetimeFinancialSummary.netBalancePayable)} Payable`
-                : `${formatINR(lifetimeFinancialSummary.advanceReceivable)} Farmer Receivable`}
-            </strong>
-          </span>
-          <span>
-            Total Supplied: <strong>{selectedFarmer?.totalSuppliedL.toFixed(1) || 0} L</strong>
-          </span>
         </div>
       </Card>
 

@@ -3,7 +3,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
   Droplets,
   Printer,
   RotateCcw,
@@ -76,7 +75,6 @@ export const ManagerMilkCollectionPage: React.FC = () => {
     new Date().getHours() < 13 ? 'Morning' : 'Evening'
   );
   const [receiptModal, setReceiptModal] = useState<MilkCollection | null>(null);
-  const [entryMinimized, setEntryMinimized] = useState(false);
   const [farmerDropdownOpen, setFarmerDropdownOpen] = useState(false);
   const [farmerSearch, setFarmerSearch] = useState('');
   const farmerDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -245,40 +243,7 @@ export const ManagerMilkCollectionPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Active Sheet Status & Minimize Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-            Milk Collection Entry
-          </span>
-          {activeSheet && (
-            <Badge variant="green">
-              Active Rate Sheet: {activeSheet.name}
-            </Badge>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => setEntryMinimized((prev) => !prev)}
-          aria-expanded={!entryMinimized}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-green-600 hover:bg-green-50 hover:text-green-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          {entryMinimized ? (
-            <>
-              <ChevronDown className="h-4 w-4" />
-              Expand
-            </>
-          ) : (
-            <>
-              <ChevronUp className="h-4 w-4" />
-              Minimize
-            </>
-          )}
-        </button>
-      </div>
-
       {/* Entry Form + Live Calculation */}
-      {!entryMinimized && (
       <div className="grid gap-6 lg:grid-cols-12">
         <Card title="Record Farmer Milk" className="lg:col-span-8">
           <form onSubmit={(e) => handleSave(e, false)} className="space-y-5">
@@ -612,7 +577,6 @@ export const ManagerMilkCollectionPage: React.FC = () => {
           </div>
         </Card>
       </div>
-      )}
 
       {/* Collection History Table */}
       <Card
