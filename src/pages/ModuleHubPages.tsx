@@ -198,14 +198,41 @@ export const ManagerRateSheetModule: React.FC = () => {
 };
 
 export const CompanyOnboardModule: React.FC = () => {
+  const { activeSubTab, openModule } = useDairy();
+
+  const showSettings = activeSubTab === 'settings' || activeSubTab === 'plans';
+
   return (
     <ModuleTabsShell
-      title="Company Onboard"
+      title={showSettings ? 'Company Onboard • Plan & Pricing Settings' : 'Company Onboard'}
       tabs={[{ id: 'companies', label: 'Companies & Active Status', icon: <Building2 className="h-3.5 w-3.5" /> }]}
       activeTab="companies"
       onTabChange={() => {}}
+      onBack={showSettings ? () => openModule('company_onboard', 'companies') : undefined}
+      rightSlot={
+        showSettings ? (
+          <button
+            type="button"
+            onClick={() => openModule('company_onboard', 'companies')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:border-green-600 hover:bg-green-50 hover:text-green-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <Building2 className="h-4 w-4" />
+            Back to Companies
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => openModule('company_onboard', 'settings')}
+            title="Plan & Pricing Settings"
+            aria-label="Plan & Pricing Settings"
+            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 shadow-xs transition-all hover:border-green-600 hover:bg-green-50 hover:text-green-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:bg-slate-800 dark:hover:text-emerald-400"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        )
+      }
     >
-      <CompanyOnboardPage />
+      <CompanyOnboardPage activeTab={showSettings ? 'settings' : 'companies'} />
     </ModuleTabsShell>
   );
 };

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Building2, Check, Crown, Database, Download, ShieldAlert, ShieldCheck } from 'lucide-react';
+import React from 'react';
+import { Building2, Crown, Database, Download, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
 import { Badge, Card, StatCard, formatINR } from '../components/ui/Common';
 import { ModuleTabsShell } from '../components/ui/ModuleTabsShell';
@@ -7,7 +7,6 @@ import { ModuleTabsShell } from '../components/ui/ModuleTabsShell';
 export const AdminAndSaasPage: React.FC = () => {
   const {
     tenants,
-    plans,
     auditLogs,
     business,
     farmers,
@@ -16,16 +15,11 @@ export const AdminAndSaasPage: React.FC = () => {
     activeSubTab,
     openModule,
     updateTenantStatus,
-    updatePlanConfig,
-    updateBusiness,
     notify,
   } = useDairy();
 
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
-
   const tabs = [
     { id: 'tenants', label: 'All Dairies', icon: <Building2 className="h-3.5 w-3.5" /> },
-    { id: 'plans', label: 'Plans & Pricing', icon: <Crown className="h-3.5 w-3.5" /> },
     { id: 'audit', label: 'Activity Logs', icon: <ShieldAlert className="h-3.5 w-3.5" /> },
     { id: 'backup', label: 'Backup', icon: <Database className="h-3.5 w-3.5" /> },
   ];
@@ -124,100 +118,6 @@ export const AdminAndSaasPage: React.FC = () => {
               </table>
             </div>
           </Card>
-        )}
-
-        {currentTab === 'plans' && (
-          <div className="space-y-4">
-            <div className="flex justify-end">
-              <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
-                <button
-                  onClick={() => setBillingCycle('monthly')}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${billingCycle === 'monthly' ? 'bg-green-700 text-white' : ''}`}
-                >
-                  Monthly
-                </button>
-                <button
-                  onClick={() => setBillingCycle('yearly')}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${billingCycle === 'yearly' ? 'bg-green-700 text-white' : ''}`}
-                >
-                  Yearly
-                </button>
-              </div>
-            </div>
-
-            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
-              {plans.map((p) => {
-                const isCurrent = business.plan === p.name;
-                const price = billingCycle === 'monthly' ? p.monthlyPrice : p.yearlyPrice;
-                return (
-                  <Card
-                    key={p.id}
-                    className={isCurrent ? 'ring-2 ring-green-600' : ''}
-                    title={p.name}
-                    action={isCurrent ? <Badge variant="green">Active</Badge> : undefined}
-                  >
-                    <div className="space-y-4">
-                      <div>
-                        <span className="text-2xl font-extrabold text-slate-900 dark:text-white">{formatINR(price)}</span>
-                        <span className="text-xs text-slate-400"> / {billingCycle === 'monthly' ? 'mo' : 'yr'}</span>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5 text-center text-[11px] dark:bg-slate-800">
-                        <div>
-                          <p className="text-slate-400">Branches</p>
-                          <input
-                            type="number"
-                            value={p.maxBranches}
-                            onChange={(e) => updatePlanConfig({ ...p, maxBranches: Number(e.target.value) })}
-                            className="mt-0.5 w-full bg-transparent text-center font-bold outline-none"
-                          />
-                        </div>
-                        <div>
-                          <p className="text-slate-400">Users</p>
-                          <input
-                            type="number"
-                            value={p.maxUsers}
-                            onChange={(e) => updatePlanConfig({ ...p, maxUsers: Number(e.target.value) })}
-                            className="mt-0.5 w-full bg-transparent text-center font-bold outline-none"
-                          />
-                        </div>
-                        <div>
-                          <p className="text-slate-400">Farmers</p>
-                          <input
-                            type="number"
-                            value={p.maxFarmers}
-                            onChange={(e) => updatePlanConfig({ ...p, maxFarmers: Number(e.target.value) })}
-                            className="mt-0.5 w-full bg-transparent text-center font-bold outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
-                        {p.features.map((f) => (
-                          <li key={f} className="flex items-center gap-2">
-                            <Check className="h-3.5 w-3.5 text-green-600 shrink-0" />
-                            {f}
-                          </li>
-                        ))}
-                      </ul>
-
-                      <button
-                        onClick={() => updateBusiness({ plan: p.name })}
-                        disabled={isCurrent}
-                        className={`w-full rounded-xl py-2 text-xs font-bold ${
-                          isCurrent
-                            ? 'bg-slate-100 text-slate-400 dark:bg-slate-800'
-                            : 'bg-green-700 text-white hover:bg-green-800'
-                        }`}
-                      >
-                        {isCurrent ? 'Current Plan' : `Activate ${p.name}`}
-                      </button>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          </div>
         )}
 
         {currentTab === 'audit' && (

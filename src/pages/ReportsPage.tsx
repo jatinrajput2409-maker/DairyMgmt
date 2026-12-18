@@ -3,6 +3,11 @@ import { FileSpreadsheet, FileText } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
 import { Card, DateInput, exportToExcel, exportToPdf, formatDate, formatINR } from '../components/ui/Common';
 import { TODAY, YESTERDAY } from '../data/mockData';
+import {
+  buildLedgerWithRunningBalance,
+  buildPendingBalanceReport,
+  computeFarmerFinancialSummary,
+} from '../utils/farmerLedger';
 
 const REPORT_CATEGORIES = [
   {
@@ -32,6 +37,16 @@ const REPORT_CATEGORIES = [
     reports: ['Payment & Cashbook Report', 'Expenses Breakdown Report', 'Profit & Loss Summary', 'GST Tax Summary Report'],
   },
   {
+    name: 'Khata & Payment',
+    reports: [
+      'Farmer Monthly Statement',
+      'Farmer Payment Report',
+      'Feed Purchase Report',
+      'Pending Balance Report',
+      'Date-wise Ledger Report',
+    ],
+  },
+  {
     name: 'HR',
     reports: ['Employee Payroll & Attendance'],
   },
@@ -54,6 +69,9 @@ export const ReportsPage: React.FC = () => {
     payments,
     expenses,
     employees,
+    farmerLedgerEntries,
+    farmerPurchases,
+    farmerPayments,
   } = useDairy();
 
   const [selectedCategory, setSelectedCategory] = useState<ReportCategory>('Milk Collection');
@@ -116,6 +134,191 @@ export const ReportsPage: React.FC = () => {
           headers: ['Receipt', 'Date', 'Category', 'Description', 'Mode', 'Amount ₹'],
           rows: expenses.map((e) => [e.receiptNo, formatDate(e.date), e.category, e.title, e.mode, e.amount]),
         };
+      case 'Farmer Monthly Statement': {
+        const monthValue = (fromDate || TODAY).slice(0, 7);
+        const mFrom = `${monthValue}-01`;
+        const mTo = `${monthValue}-31`;
+        return {
+          headers: [
+            'Farmer ID',
+            'Farmer Name',
+            'Village',
+            'Milk Earnings ₹',
+            'Payments Made ₹',
+            'Khata Purchases ₹',
+            'Other Deductions ₹',
+            'Cash/UPI Purchases ₹',
+            'Closing Payable ₹',
+            'Advance Receivable ₹',
+          ],
+          rows: farmers.map((f) => {
+            const fEntries = farmerLedgerEntries.filter((e) => e.farmerId === f.id);
+            const fPurchases = farmerPurchases.filter((p) => p.farmerId === f.id);
+            const monthSum = computeFarmerFinancialSummary(fEntries, fPurchases, mFrom, mTo);
+            const lifeSum = computeFarmerFinancialSummary(fEntries, fPurchases);
+            return [
+              f.code,
+              f.name,
+              f.village,
+              monthSum.totalMilkEarnings,
+              monthSum.totalPaymentsMade,
+              monthSum.balanceDeductedPurchases,
+              monthSum.totalOtherDeductions,
+              monthSum.cashUpiPurchases,
+              lifeSum.netBalancePayable,
+              lifeSum.advanceReceivable,
+            ];
+          }),
+        };
+      }
+      case 'Farmer Payment Report': {
+        const list = farmerPayments.filter((p) => {
+          if (fromDate && p.paymentDate < fromDate) return false;
+          if (toDate && p.paymentDate > toDate) return false;
+          return true;
+        });
+        return {
+          headers: [
+            'Receipt No',
+            'Voucher',
+            'Date',
+            'Farmer ID',
+            'Farmer Name',
+            'Method',
+            'Reference',
+            'Amount ₹',
+            'Remaining Bal ₹',
+            'Status',
+            'Added By',
+          ],
+          rows: list.map((p) => [
+            p.receiptNo,
+            p.voucherNo,
+            p.paymentDate,
+            p.farmerCode,
+            p.farmerName,
+            p.method,
+            p.reference,
+            p.amount,
+            p.remainingBalance,
+            p.status,
+            p.addedBy,
+          ]),
+        };
+      }
+      case 'Feed Purchase Report': {
+        const list = farmerPurchases.filter((p) => {
+          if (fromDate && p.purchaseDate < fromDate) return false;
+          if (toDate && p.purchaseDate > toDate) return false;
+          return true;
+        });
+        return {
+          headers: [
+            'Purchase No',
+            'Date',
+            'Farmer ID',
+            'Farmer Name',
+            'Category',
+            'Product',
+            'Qty',
+            'Unit',
+            'Unit Price ₹',
+            'Total ₹',
+            'Payment Type',
+            'Khata Deducted',
+            'Status',
+          ],
+          rows: list.map((p) => [
+            p.purchaseNo,
+            p.purchaseDate,
+            p.farmerCode,
+            p.farmerName,
+            p.category,
+            p.productName,
+            p.quantity,
+            p.unit,
+            p.unitPrice,
+            p.totalAmount,
+            p.paymentType,
+            p.deductedFromBalance ? 'Yes' : 'No',
+            p.status,
+          ]),
+        };
+      }
+      case 'Pending Balance Report': {
+        const rows = buildPendingBalanceReport(farmers, farmerLedgerEntries, farmerPurchases);
+        return {
+          headers: [
+            'Farmer ID',
+            'Farmer Name',
+            'Village',
+            'Mobile',
+            'Milk Earnings ₹',
+            'Payments Made ₹',
+            'Khata Purchases ₹',
+            'Other Deductions ₹',
+            'Credit Pending ₹',
+            'Net Payable ₹',
+            'Advance Receivable ₹',
+          ],
+          rows: rows.map((r) => [
+            r.code,
+            r.name,
+            r.village,
+            r.mobile,
+            r.milkEarnings,
+            r.paymentsMade,
+            r.balanceDeductedPurchases,
+            r.otherDeductions,
+            r.creditPendingPurchases,
+            r.netPayable,
+            r.advanceReceivable,
+          ]),
+        };
+      }
+      case 'Date-wise Ledger Report': {
+        const rows = farmers.flatMap((f) =>
+          buildLedgerWithRunningBalance(
+            farmerLedgerEntries.filter((e) => e.farmerId === f.id)
+          )
+            .filter((e) => {
+              if (fromDate && e.date < fromDate) return false;
+              if (toDate && e.date > toDate) return false;
+              return true;
+            })
+            .map((e) => [
+              e.dateTime,
+              e.transactionId,
+              f.name,
+              e.transactionType,
+              e.description,
+              e.creditAmount,
+              e.debitAmount,
+              e.runningBalance < 0
+                ? `${Math.abs(e.runningBalance)} (Adv)`
+                : `${e.runningBalance} (Pay)`,
+              e.paymentMethod,
+              e.status,
+              e.addedBy,
+            ])
+        );
+        return {
+          headers: [
+            'Date & Time',
+            'Transaction ID',
+            'Farmer',
+            'Type',
+            'Description',
+            'Credit ₹',
+            'Debit ₹',
+            'Running Balance ₹',
+            'Method',
+            'Status',
+            'Added By',
+          ],
+          rows,
+        };
+      }
       case 'Employee Payroll & Attendance':
         return {
           headers: ['Code', 'Name', 'Role', 'Desk / Route', 'Monthly Salary ₹', 'Attendance'],
@@ -136,7 +339,7 @@ export const ReportsPage: React.FC = () => {
         };
       }
     }
-  }, [selectedReport, collections, farmers, purchases, posInvoices, customers, deliveries, processingBatches, products, payments, expenses, employees, fromDate, toDate]);
+  }, [selectedReport, collections, farmers, purchases, posInvoices, customers, deliveries, processingBatches, products, payments, expenses, employees, farmerLedgerEntries, farmerPurchases, farmerPayments, fromDate, toDate]);
 
   return (
     <div className="space-y-5">
