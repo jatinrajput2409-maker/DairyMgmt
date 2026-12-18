@@ -88,6 +88,8 @@ export const AccessControlPage: React.FC = () => {
   }, [allManagers, employees, companies]);
 
   const [selectedUserId, setSelectedUserId] = useState<string>(() => users[0]?.id || '');
+  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [userSearchQuery, setUserSearchQuery] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedModule, setSelectedModule] = useState<string>('ALL');
 
@@ -132,26 +134,69 @@ export const AccessControlPage: React.FC = () => {
     <div className="space-y-5">
       <Card>
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div className="flex-1 max-w-md">
+          <div className="relative flex-1 max-w-md">
             <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
               <UserCheck className="h-4 w-4 text-green-700 dark:text-emerald-400" />
               Select User (Manager / Staff)
             </label>
-            <select
-              value={activeUserId}
-              onChange={(e) => setSelectedUserId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            <button
+              type="button"
+              onClick={() => setUserDropdownOpen((o) => !o)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-sm font-medium text-slate-900 outline-none focus:border-green-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
-              {users.length === 0 ? (
-                <option value="">No users found</option>
-              ) : (
-                users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.code}) — {u.role} [{u.company}]
-                  </option>
-                ))
-              )}
-            </select>
+              <span className="truncate">
+                {selectedUser
+                  ? `${selectedUser.name} (${selectedUser.code}) — ${selectedUser.role} [${selectedUser.company}]`
+                  : 'No users found'}
+              </span>
+              <span className="text-xs text-slate-400">▼</span>
+            </button>
+
+            {userDropdownOpen && (
+              <div className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800">
+                <div className="border-b border-slate-100 p-2 dark:border-slate-700">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      autoFocus
+                      value={userSearchQuery}
+                      onChange={(e) => setUserSearchQuery(e.target.value)}
+                      placeholder="Search user name, code, role..."
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs text-slate-900 outline-none focus:border-green-600 focus:bg-white dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+                <div className="max-h-56 overflow-y-auto p-1">
+                  {users
+                    .filter((u) => {
+                      const q = userSearchQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${u.name} ${u.code} ${u.role} ${u.company}`.toLowerCase().includes(q);
+                    })
+                    .map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedUserId(u.id);
+                          setUserDropdownOpen(false);
+                          setUserSearchQuery('');
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition ${
+                          u.id === activeUserId
+                            ? 'bg-emerald-50 font-bold text-green-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/50'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {u.name} ({u.code}) — {u.role} [{u.company}]
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {selectedUser && (

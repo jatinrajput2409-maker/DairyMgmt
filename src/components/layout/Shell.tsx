@@ -118,12 +118,12 @@ const SIDEBAR_MODULES: SidebarModule[] = [
     icon: <BarChart3 className="h-4 w-4" />,
     roles: ['superadmin', 'admin', 'manager'],
   },
-  {
-    id: 'setup',
-    icon: <Settings className="h-4 w-4" />,
-    subCount: 4,
-    roles: ['superadmin', 'admin'],
-  },
+  // {
+  //   id: 'setup',
+  //   icon: <Settings className="h-4 w-4" />,
+  //   subCount: 4,
+  //   roles: ['superadmin', 'admin'],
+  // },
 ];
 
 export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -353,7 +353,7 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
               </button>
 
               {/* Branch Selector */}
-              {roleView !== 'superadmin' && (
+              {roleView !== 'superadmin' && roleView !== 'admin' && (
                 <div className="flex max-w-[165px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 sm:max-w-none dark:border-slate-700 dark:bg-slate-800">
                   <Building2 className="h-3.5 w-3.5 shrink-0 text-green-700 dark:text-emerald-400" />
                   <select
@@ -376,7 +376,7 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
               )}
 
               {/* Search */}
-              {roleView !== 'manager' && (
+              {roleView !== 'manager' && roleView !== 'admin' && (
                 <button
                   onClick={() => setSearchOpen(true)}
                   className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-500 hover:border-green-500 sm:inline-flex dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"

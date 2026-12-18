@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FileSpreadsheet, FileText } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
-import { Card, exportToExcel, exportToPdf, formatINR } from '../components/ui/Common';
+import { Card, DateInput, exportToExcel, exportToPdf, formatDate, formatINR } from '../components/ui/Common';
 import { TODAY, YESTERDAY } from '../data/mockData';
 
 const REPORT_CATEGORIES = [
@@ -68,7 +68,7 @@ export const ReportsPage: React.FC = () => {
       case 'Morning / Evening Shift Report':
         return {
           headers: ['Receipt', 'Date', 'Shift', 'Farmer', 'Type', 'Qty (L)', 'FAT %', 'SNF %', 'Rate/L', 'Total ₹'],
-          rows: collections.map((c) => [c.receiptNo, c.date, c.shift, c.farmerName, c.milkType, c.quantityL, c.fat, c.snf, c.ratePerL, c.totalAmount]),
+          rows: collections.map((c) => [c.receiptNo, formatDate(c.date), c.shift, c.farmerName, c.milkType, c.quantityL, c.fat, c.snf, c.ratePerL, c.totalAmount]),
         };
       case 'Farmer-wise Collection Report':
         return {
@@ -78,13 +78,13 @@ export const ReportsPage: React.FC = () => {
       case 'Milk Purchases Report':
         return {
           headers: ['Invoice', 'Date', 'Supplier', 'Milk Type', 'Qty (L)', 'Total ₹', 'Paid ₹', 'Status'],
-          rows: purchases.map((p) => [p.invoiceNo, p.date, p.supplierName, p.milkType, p.quantityL, p.totalAmount, p.paidAmount, p.paymentStatus]),
+          rows: purchases.map((p) => [p.invoiceNo, formatDate(p.date), p.supplierName, p.milkType, p.quantityL, p.totalAmount, p.paidAmount, p.paymentStatus]),
         };
       case 'Milk & POS Sales Report':
       case 'GST Tax Summary Report':
         return {
           headers: ['Invoice No', 'Date/Time', 'Customer', 'Subtotal ₹', 'Discount ₹', 'GST ₹', 'Grand Total ₹', 'Mode'],
-          rows: posInvoices.map((i) => [i.invoiceNo, i.dateTime, i.customerName, i.subtotal, i.discount, i.gstAmount, i.grandTotal, i.paymentMode]),
+          rows: posInvoices.map((i) => [i.invoiceNo, formatDate(i.dateTime), i.customerName, i.subtotal, i.discount, i.gstAmount, i.grandTotal, i.paymentMode]),
         };
       case 'Customer-wise Sales & Dues':
         return {
@@ -94,12 +94,12 @@ export const ReportsPage: React.FC = () => {
       case 'Delivery Performance Report':
         return {
           headers: ['Date', 'Shift', 'Route', 'Executive', 'Customer', 'Scheduled L', 'Delivered L', 'Status'],
-          rows: deliveries.map((d) => [d.date, d.shift, d.route, d.deliveryPerson, d.customerName, d.scheduledQtyL, d.deliveredQtyL, d.status]),
+          rows: deliveries.map((d) => [formatDate(d.date), d.shift, d.route, d.deliveryPerson, d.customerName, d.scheduledQtyL, d.deliveredQtyL, d.status]),
         };
       case 'Milk Processing Yield Report':
         return {
           headers: ['Batch', 'Date', 'Raw Milk', 'Input L', 'Product', 'Yield %', 'Output Qty', 'Loss L', 'Cost ₹'],
-          rows: processingBatches.map((b) => [b.batchNo, b.date, b.rawMilkType, b.inputMilkL, b.targetProduct, b.expectedYieldPct, b.outputQty, b.processingLossL, b.processingCost]),
+          rows: processingBatches.map((b) => [b.batchNo, formatDate(b.date), b.rawMilkType, b.inputMilkL, b.targetProduct, b.expectedYieldPct, b.outputQty, b.processingLossL, b.processingCost]),
         };
       case 'Product & Milk Stock Report':
         return {
@@ -109,12 +109,12 @@ export const ReportsPage: React.FC = () => {
       case 'Payment & Cashbook Report':
         return {
           headers: ['Voucher', 'Date', 'Party Type', 'Party', 'Direction', 'Mode', 'Amount ₹'],
-          rows: payments.map((p) => [p.voucherNo, p.date, p.partyType, p.partyName, p.direction, p.mode, p.amount]),
+          rows: payments.map((p) => [p.voucherNo, formatDate(p.date), p.partyType, p.partyName, p.direction, p.mode, p.amount]),
         };
       case 'Expenses Breakdown Report':
         return {
           headers: ['Receipt', 'Date', 'Category', 'Description', 'Mode', 'Amount ₹'],
-          rows: expenses.map((e) => [e.receiptNo, e.date, e.category, e.title, e.mode, e.amount]),
+          rows: expenses.map((e) => [e.receiptNo, formatDate(e.date), e.category, e.title, e.mode, e.amount]),
         };
       case 'Employee Payroll & Attendance':
         return {
@@ -238,19 +238,9 @@ export const ReportsPage: React.FC = () => {
               ))}
             </select>
             <div className="flex items-center gap-1.5">
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="rounded-lg border border-slate-200 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
-              />
+              <DateInput value={fromDate} onChange={setFromDate} />
               <span>to</span>
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="rounded-lg border border-slate-200 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
-              />
+              <DateInput value={toDate} onChange={setToDate} />
             </div>
           </div>
         }

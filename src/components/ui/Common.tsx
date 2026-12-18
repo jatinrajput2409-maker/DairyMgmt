@@ -17,12 +17,50 @@ import { useDairy, type ToastMessage } from '../../context/DairyContext';
 export const formatINR = (val: number) =>
   `₹${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
-const escapeHtml = (val: string | number) =>
-  String(val ?? '')
+export const formatDate = (value?: string | Date | null): string => {
+  if (!value) return '-';
+  if (value instanceof Date) {
+    const d = String(value.getDate()).padStart(2, '0');
+    const m = String(value.getMonth() + 1).padStart(2, '0');
+    const y = value.getFullYear();
+    return `${d}/${m}/${y}`;
+  }
+  const str = String(value).trim();
+  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  }
+  return str;
+};
+
+export const DateInput: React.FC<{
+  value: string;
+  onChange: (val: string) => void;
+  className?: string;
+}> = ({ value, onChange, className = '' }) => (
+  <div
+    className={`relative inline-flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 ${className}`}
+  >
+    <span>{formatDate(value)}</span>
+    <span className="text-slate-400">📅</span>
+    <input
+      type="date"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+    />
+  </div>
+);
+
+const escapeHtml = (val: string | number) => {
+  const raw = String(val ?? '');
+  const formatted = /^\d{4}-\d{2}-\d{2}/.test(raw) ? formatDate(raw) : raw;
+  return formatted
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+};
 
 export const exportToExcel = (
   filename: string,
