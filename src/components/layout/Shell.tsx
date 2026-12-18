@@ -98,7 +98,7 @@ const SIDEBAR_MODULES: SidebarModule[] = [
   {
     id: 'superadmin',
     icon: <Crown className="h-4 w-4" />,
-    subCount: 4,
+    subCount: 3,
     roles: ['superadmin', 'admin'],
   },
   {

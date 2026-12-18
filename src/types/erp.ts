@@ -58,7 +58,7 @@ export interface BusinessProfile {
   address: string;
   gstNumber: string;
   businessType: 'Dairy Shop' | 'Collection Center' | 'Dairy Farm' | 'Milk Processing' | 'Multi-Branch Dairy';
-  plan: 'Free Trial' | 'Basic' | 'Professional' | 'Enterprise';
+  plan: string;
   logoText: string;
 }
 
@@ -437,7 +437,7 @@ export interface TenantBusiness {
   businessName: string;
   ownerName: string;
   city: string;
-  plan: 'Free Trial' | 'Basic' | 'Professional' | 'Enterprise';
+  plan: string;
   branchesCount: number;
   usersCount: number;
   monthlyRevenueFee: number;
@@ -447,7 +447,7 @@ export interface TenantBusiness {
 
 export interface SubscriptionPlanConfig {
   id: string;
-  name: 'Free Trial' | 'Basic' | 'Professional' | 'Enterprise';
+  name: string;
   monthlyPrice: number;
   yearlyPrice: number;
   maxBranches: number;

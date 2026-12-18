@@ -366,6 +366,9 @@ interface DairyContextValue {
   plans: SubscriptionPlanConfig[];
   updateTenantStatus: (id: string, status: TenantBusiness['status']) => void;
   updatePlanConfig: (plan: SubscriptionPlanConfig) => void;
+  addPlanConfig: (plan: Omit<SubscriptionPlanConfig, 'id'>) => SubscriptionPlanConfig;
+  deletePlanConfig: (id: string) => void;
+  resetPlansToDefault: () => void;
 
   auditLogs: AuditLog[];
   notifications: AppNotification[];
@@ -627,7 +630,19 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [rawExpenses, setExpenses] = useState<ExpenseRecord[]>(INITIAL_EXPENSES);
   const [rawEmployees, setEmployees] = useState<Employee[]>(INITIAL_EMPLOYEES);
   const [tenants, setTenants] = useState<TenantBusiness[]>(INITIAL_TENANTS);
-  const [plans, setPlans] = useState<SubscriptionPlanConfig[]>(INITIAL_PLANS);
+  const [plans, setPlans] = useState<SubscriptionPlanConfig[]>(() => {
+    if (typeof window === 'undefined') return INITIAL_PLANS;
+    try {
+      const saved = window.localStorage.getItem('dairy_erp_subscription_plans');
+      if (saved) {
+        const parsed = JSON.parse(saved) as SubscriptionPlanConfig[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return INITIAL_PLANS;
+  });
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => initialSnapshot?.auditLogs ?? INITIAL_AUDIT_LOGS);
   const [notifications, setNotifications] = useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
   const [rateSheetOverrides, setRateSheetOverrides] = useState<Record<string, number>>({});
@@ -3238,9 +3253,101 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify('Tenant Status Updated', `Account status changed to ${status}.`);
   };
 
+  const persistPlans = (nextPlans: SubscriptionPlanConfig[]) => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('dairy_erp_subscription_plans', JSON.stringify(nextPlans));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const updatePlanConfig = (plan: SubscriptionPlanConfig) => {
-    setPlans((prev) => prev.map((p) => (p.id === plan.id ? plan : p)));
-    notify('Plan Limits Saved', `${plan.name} plan configuration updated.`);
+    const existing = plans.find((p) => p.id === plan.id);
+    const trimmedName = plan.name.trim() || existing?.name || 'Custom Plan';
+    const sanitized: SubscriptionPlanConfig = {
+      ...plan,
+      name: trimmedName,
+      monthlyPrice: Math.max(0, Number(plan.monthlyPrice) || 0),
+      yearlyPrice: Math.max(0, Number(plan.yearlyPrice) || 0),
+      maxBranches: Math.max(1, Math.round(Number(plan.maxBranches) || 1)),
+      maxUsers: Math.max(1, Math.round(Number(plan.maxUsers) || 1)),
+      maxFarmers: Math.max(1, Math.round(Number(plan.maxFarmers) || 1)),
+      features: plan.features.map((f) => f.trim()).filter(Boolean),
+    };
+
+    const nextPlans = plans.map((p) => (p.id === sanitized.id ? sanitized : p));
+    setPlans(nextPlans);
+    persistPlans(nextPlans);
+
+    if (existing) {
+      if (existing.name !== sanitized.name) {
+        setCompanies((prev) =>
+          prev.map((c) => (c.plan === existing.name ? { ...c, plan: sanitized.name } : c))
+        );
+      }
+      setTenants((prev) =>
+        prev.map((t) =>
+          t.plan === existing.name
+            ? { ...t, plan: sanitized.name, monthlyRevenueFee: sanitized.monthlyPrice }
+            : t
+        )
+      );
+    }
+
+    logAudit('Company Onboard', 'Updated Plan Settings', `${sanitized.name} • ₹${sanitized.monthlyPrice}/mo`);
+    notify('Plan Settings Saved', `${sanitized.name} plan configuration updated.`);
+  };
+
+  const addPlanConfig = (plan: Omit<SubscriptionPlanConfig, 'id'>): SubscriptionPlanConfig => {
+    const trimmedName = plan.name.trim() || `Plan ${plans.length + 1}`;
+    const newPlan: SubscriptionPlanConfig = {
+      ...plan,
+      id: `plan-${Date.now()}`,
+      name: trimmedName,
+      monthlyPrice: Math.max(0, Number(plan.monthlyPrice) || 0),
+      yearlyPrice: Math.max(0, Number(plan.yearlyPrice) || 0),
+      maxBranches: Math.max(1, Math.round(Number(plan.maxBranches) || 1)),
+      maxUsers: Math.max(1, Math.round(Number(plan.maxUsers) || 1)),
+      maxFarmers: Math.max(1, Math.round(Number(plan.maxFarmers) || 1)),
+      features: plan.features.map((f) => f.trim()).filter(Boolean),
+    };
+    const nextPlans = [...plans, newPlan];
+    setPlans(nextPlans);
+    persistPlans(nextPlans);
+    logAudit('Company Onboard', 'Created Subscription Plan', `${newPlan.name} • ₹${newPlan.monthlyPrice}/mo`);
+    notify('New Plan Created', `${newPlan.name} added to Company Onboard plans.`);
+    return newPlan;
+  };
+
+  const deletePlanConfig = (id: string) => {
+    const target = plans.find((p) => p.id === id);
+    if (!target) return;
+    if (plans.length <= 1) {
+      notify('Cannot Delete Last Plan', 'At least one subscription plan must remain configured.', 'warning');
+      return;
+    }
+    const inUseByCompany = companies.some((c) => c.plan === target.name);
+    if (inUseByCompany) {
+      notify(
+        'Plan In Use',
+        `"${target.name}" is assigned to one or more companies. Switch their plan before deleting.`,
+        'warning'
+      );
+      return;
+    }
+    const nextPlans = plans.filter((p) => p.id !== id);
+    setPlans(nextPlans);
+    persistPlans(nextPlans);
+    logAudit('Company Onboard', 'Deleted Subscription Plan', target.name);
+    notify('Plan Deleted', `${target.name} removed from plans.`, 'info');
+  };
+
+  const resetPlansToDefault = () => {
+    setPlans(INITIAL_PLANS);
+    persistPlans(INITIAL_PLANS);
+    logAudit('Company Onboard', 'Reset Plan Settings', 'Restored default subscription plans');
+    notify('Default Plans Restored', 'All default plans and pricing have been restored.', 'info');
   };
 
   const markAllNotificationsRead = () => {
@@ -3340,6 +3447,9 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         plans,
         updateTenantStatus,
         updatePlanConfig,
+        addPlanConfig,
+        deletePlanConfig,
+        resetPlansToDefault,
         auditLogs,
         notifications,
         markAllNotificationsRead,
