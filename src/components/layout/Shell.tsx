@@ -107,12 +107,13 @@ const SIDEBAR_MODULES: SidebarModule[] = [
     subCount: 2,
     roles: ['admin', 'user'],
   },
-  {
-    id: 'finance_team',
-    icon: <Wallet className="h-4 w-4" />,
-    subCount: 2,
-    roles: ['admin'],
-  },
+  // {
+  //   id: 'finance_team',
+  //   icon: <Wallet className="h-4 w-4" />,
+  //   subCount: 2,
+  //   roles: ['admin'],
+  // },
+  // Accounts & Staff module commented out (not deleted) for Owner / Admin
   {
     id: 'reports',
     icon: <BarChart3 className="h-4 w-4" />,

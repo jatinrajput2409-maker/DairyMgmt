@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, Crown, Database, Download, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Building2, Crown, Database, ShieldAlert, ShieldCheck } from 'lucide-react'; // Download commented out with Backup tab
 import { useDairy } from '../context/DairyContext';
 import { Badge, Card, StatCard, formatINR } from '../components/ui/Common';
 import { ModuleTabsShell } from '../components/ui/ModuleTabsShell';
@@ -8,36 +8,38 @@ export const AdminAndSaasPage: React.FC = () => {
   const {
     tenants,
     auditLogs,
-    business,
-    farmers,
-    customers,
-    products,
+    // business,
+    // farmers,
+    // customers,
+    // products,
     activeSubTab,
     openModule,
     updateTenantStatus,
-    notify,
+    // notify,
   } = useDairy();
 
   const tabs = [
     { id: 'tenants', label: 'All Dairies', icon: <Building2 className="h-3.5 w-3.5" /> },
     { id: 'audit', label: 'Activity Logs', icon: <ShieldAlert className="h-3.5 w-3.5" /> },
-    { id: 'backup', label: 'Backup', icon: <Database className="h-3.5 w-3.5" /> },
+    // Backup tab commented out (not deleted)
+    // { id: 'backup', label: 'Backup', icon: <Database className="h-3.5 w-3.5" /> },
   ];
   const currentTab = tabs.some((t) => t.id === activeSubTab) ? activeSubTab : 'tenants';
 
   const mrr = tenants.reduce((s, t) => s + t.monthlyRevenueFee, 0);
 
-  const downloadBackupJson = () => {
-    const payload = { exportedAt: new Date().toISOString(), business, farmers, customers, products };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `smart-dairy-erp-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    notify('Backup Exported', 'Workspace JSON snapshot downloaded.');
-  };
+  // Backup handler commented out (not deleted)
+  // const downloadBackupJson = () => {
+  //   const payload = { exportedAt: new Date().toISOString(), business, farmers, customers, products };
+  //   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  //   const url = URL.createObjectURL(blob);
+  //   const a = document.createElement('a');
+  //   a.href = url;
+  //   a.download = `smart-dairy-erp-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  //   a.click();
+  //   URL.revokeObjectURL(url);
+  //   notify('Backup Exported', 'Workspace JSON snapshot downloaded.');
+  // };
 
   return (
     <ModuleTabsShell
@@ -138,6 +140,7 @@ export const AdminAndSaasPage: React.FC = () => {
           </Card>
         )}
 
+        {/* Backup section commented out (not deleted)
         {currentTab === 'backup' && (
           <Card title="Database Backup & Restore">
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
@@ -157,6 +160,7 @@ export const AdminAndSaasPage: React.FC = () => {
             </div>
           </Card>
         )}
+        */}
       </div>
     </ModuleTabsShell>
   );
