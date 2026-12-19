@@ -269,10 +269,7 @@ export const ManagerFarmerKhataPage: React.FC = () => {
           </div>
         </Card>
 
-        <Card
-          title="All Farmers Khata Summary"
-          subtitle="Milk earnings, money paid, items bought and balance for every farmer."
-        >
+        <Card className="[&>div]:p-3">
           <DataTable
             data={farmerRows}
             pageSize={10}

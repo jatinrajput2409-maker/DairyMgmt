@@ -566,7 +566,6 @@ export const ManagerCentralSettingsPage: React.FC = () => {
               {/* Price Version History Table */}
               <Card
                 title="Price Change & Schedule History"
-                subtitle="Complete version log with previous price, new price, effective date & reason"
               >
                 <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
                   <table className="w-full text-left text-xs">
@@ -627,10 +626,7 @@ export const ManagerCentralSettingsPage: React.FC = () => {
 
           {/* 2. PRODUCT CATEGORIES */}
           {activeSection === 'categories' && (
-            <Card
-              title="Product Categories"
-              subtitle="Adding or updating categories synchronizes immediately across Product, Inventory, POS & Purchase forms"
-            >
+            <Card title="Product Categories">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -738,7 +734,6 @@ export const ManagerCentralSettingsPage: React.FC = () => {
           {activeSection === 'units' && (
             <Card
               title="Unit Management (Kg, Bag, Litre, Packet, etc.)"
-              subtitle="Central unit definitions used in Product Catalog and Farmer Purchase forms"
             >
               <form
                 onSubmit={(e) => {
@@ -820,7 +815,6 @@ export const ManagerCentralSettingsPage: React.FC = () => {
           {activeSection === 'suppliers' && (
             <Card
               title="Supplier Management"
-              subtitle="Central supplier directory synced with Bulk Milk Purchase & Accounts; past supplier bills stay intact"
               action={
                 <button
                   type="button"
@@ -911,7 +905,6 @@ export const ManagerCentralSettingsPage: React.FC = () => {
           {activeSection === 'payment_methods' && (
             <Card
               title="Payment Methods Control"
-              subtitle="Enable/disable payment channels and configure reference & milk-balance deduction rules"
             >
               <form
                 onSubmit={(e) => {
@@ -1010,7 +1003,6 @@ export const ManagerCentralSettingsPage: React.FC = () => {
           {activeSection === 'invoice_tax' && (
             <Card
               title="Invoice, Receipt, GST & Tax Settings"
-              subtitle="Prefix formatting, GST rates & receipt printing rules for future invoices and receipts"
             >
               <form
                 onSubmit={(e) => {
@@ -1291,7 +1283,6 @@ export const ManagerCentralSettingsPage: React.FC = () => {
         open={!!priceModalProduct}
         onClose={() => setPriceModalProduct(null)}
         title={priceModalProduct ? `Price Version — ${priceModalProduct.name}` : ''}
-        subtitle="Schedule future price or update today's price without affecting historical invoices"
         maxWidth="max-w-md"
       >
         {priceModalProduct && (
