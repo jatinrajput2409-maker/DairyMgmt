@@ -40,6 +40,7 @@ export const ManagerOnboardPage: React.FC = () => {
     salaryMonthly: 32000,
     aadharLast4: '',
     username: '',
+    password: '',
     active: true,
     permissions: {
       farmerOnboard: true,
@@ -80,6 +81,7 @@ export const ManagerOnboardPage: React.FC = () => {
       salaryMonthly: 32000,
       aadharLast4: '',
       username: '',
+      password: '',
       active: true,
       permissions: {
         farmerOnboard: true,
@@ -108,6 +110,7 @@ export const ManagerOnboardPage: React.FC = () => {
       salaryMonthly: m.salaryMonthly,
       aadharLast4: m.aadharMasked ? m.aadharMasked.slice(-4) : '',
       username: m.username,
+      password: m.password || '',
       active: m.active,
       permissions: { ...m.permissions },
     });
@@ -133,6 +136,7 @@ export const ManagerOnboardPage: React.FC = () => {
         ? `XXXX-XXXX-${form.aadharLast4.trim().slice(-4)}`
         : undefined,
       username: autoUsername,
+      password: form.password.trim() || undefined,
       active: form.active,
       permissions: form.permissions,
     };

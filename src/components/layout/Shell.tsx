@@ -130,6 +130,8 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   const {
     roleView,
     setRoleView,
+    authSession,
+    loggedInManager,
     activeModule,
     openModule,
     setCurrentPage,
@@ -178,8 +180,18 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const visibleModules = useMemo(
-    () => SIDEBAR_MODULES.filter((m) => m.roles.includes(roleView)),
-    [roleView]
+    () =>
+      SIDEBAR_MODULES.filter((m) => {
+        if (!m.roles.includes(roleView)) return false;
+        if (roleView === 'manager' && loggedInManager) {
+          if (m.id === 'farmer_onboard' && !loggedInManager.permissions.farmerOnboard) return false;
+          if (m.id === 'manager_collection' && !loggedInManager.permissions.milkCollection) return false;
+          if (m.id === 'milk_rate_sheet' && !loggedInManager.permissions.rateSheet) return false;
+          if (m.id === 'farmer_history' && !loggedInManager.permissions.farmerHistory) return false;
+        }
+        return true;
+      }),
+    [roleView, loggedInManager]
   );
 
   const searchResults = useMemo(() => {
@@ -310,28 +322,37 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
                 <Menu className="h-5 w-5" />
               </button>
 
-              {/* Role Workspace Switcher */}
-              <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
-                {(
-                  [
-                    'superadmin',
-                    'admin',
-                    'manager',
-                    // 'user', // Staff role commented out (not deleted)
-                  ] as UserRoleView[]
-                ).map((r) => (
-                  <button
-                    key={r}
-                    onClick={() => setRoleView(r)}
-                    className={`whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition-all sm:px-2.5 ${roleView === r
-                        ? 'bg-green-700 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-                      }`}
-                  >
-                    {ROLE_LABELS[r][language]}
-                  </button>
-                ))}
-              </div>
+              {/* Role Workspace Switcher (Hidden when logged in as Manager) */}
+              {authSession?.role === 'manager' ? (
+                <div className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-800 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                  <Shield className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {loggedInManager ? `${loggedInManager.name} (${loggedInManager.code})` : ROLE_LABELS.manager[language]}
+                  </span>
+                </div>
+              ) : (
+                <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                  {(
+                    [
+                      'superadmin',
+                      'admin',
+                      'manager',
+                      // 'user', // Staff role commented out (not deleted)
+                    ] as UserRoleView[]
+                  ).map((r) => (
+                    <button
+                      key={r}
+                      onClick={() => setRoleView(r)}
+                      className={`whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition-all sm:px-2.5 ${roleView === r
+                          ? 'bg-green-700 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        }`}
+                    >
+                      {ROLE_LABELS[r][language]}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Active Company Indicator */}
               <button

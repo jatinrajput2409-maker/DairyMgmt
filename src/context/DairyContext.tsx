@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import type {
   AppNotification,
   AuditLog,
+  AuthSession,
   BackupSnapshotRecord,
   Branch,
   BusinessProfile,
@@ -229,10 +230,13 @@ interface DairyContextValue {
   offlinePendingCount: number;
   syncOfflineQueue: () => void;
   isAuthenticated: boolean;
+  authSession: AuthSession | null;
+  loggedInManager: Manager | null;
   userActionPermissions: UserActionPermissions;
   toggleUserActionPermission: (userId: string, actionId: string) => void;
   setUserActionPermissionsBatch: (userId: string, actionIds: string[], grant: boolean) => void;
-  loginUser: (email: string) => void;
+  loginUser: (email: string, password?: string, targetRole?: 'superadmin' | 'admin') => { ok: boolean; error?: string };
+  loginManager: (identifier: string, password: string) => { ok: boolean; error?: string; manager?: Manager };
   logoutUser: () => void;
 
   // Core Business & Multi-Company SaaS
@@ -451,17 +455,49 @@ interface DairyContextValue {
 
 const DairyContext = createContext<DairyContextValue | null>(null);
 
+const AUTH_SESSION_STORAGE_KEY = 'smart_dairy_auth_session_v1';
+
+const loadAuthSession = (): AuthSession | null => {
+  try {
+    const raw = window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSession;
+    if (!parsed || !parsed.role) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
 export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [roleView, setRoleViewState] = useState<UserRoleView>('admin');
-  const [activeModule, setActiveModule] = useState<MainModuleId>('dashboard');
-  const [activeSubTab, setActiveSubTab] = useState<string>('overview');
-  const [currentPage, setCurrentPageState] = useState<NavPage>('dashboard');
+  const [initialAuthSession] = useState<AuthSession | null>(() => loadAuthSession());
+  const [initialSnapshot] = useState<PersistedLedgerSnapshot | null>(() => loadLedgerSnapshot());
+  const [authSession, setAuthSession] = useState<AuthSession | null>(initialAuthSession);
+  const [roleView, setRoleViewState] = useState<UserRoleView>(
+    initialAuthSession?.role || 'admin'
+  );
+  const [activeModule, setActiveModule] = useState<MainModuleId>(
+    initialAuthSession?.role === 'manager' ? 'farmer_onboard' : 'dashboard'
+  );
+  const [activeSubTab, setActiveSubTab] = useState<string>(
+    initialAuthSession?.role === 'manager' ? 'onboard' : 'overview'
+  );
+  const [currentPage, setCurrentPageState] = useState<NavPage>(
+    initialAuthSession?.role === 'manager' ? 'onboard' : 'dashboard'
+  );
   const [darkMode, setDarkMode] = useState<boolean>(false);
   const [language, setLanguage] = useState<Language>('en');
-  const [selectedBranchId, setSelectedBranchId] = useState<string>('ALL');
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(() => {
+    if (initialAuthSession?.role === 'manager' && initialAuthSession.managerId) {
+      const list = initialSnapshot?.managers ?? INITIAL_MANAGERS;
+      const mgr = list.find((m) => m.id === initialAuthSession.managerId);
+      if (mgr?.branchId) return mgr.branchId;
+    }
+    return 'ALL';
+  });
   const [isOfflineMode, setIsOfflineMode] = useState<boolean>(false);
   const [offlinePendingCount, setOfflinePendingCount] = useState<number>(0);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
+  const isAuthenticated = authSession !== null;
   const [userActionPermissions, setUserActionPermissions] = useState<UserActionPermissions>(() => {
     try {
       const saved = localStorage.getItem('dairy_erp_access_control');
@@ -598,7 +634,6 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  const [initialSnapshot] = useState<PersistedLedgerSnapshot | null>(() => loadLedgerSnapshot());
   const [companies, setCompanies] = useState<Company[]>(() => initialSnapshot?.companies ?? INITIAL_COMPANIES);
   const [rawManagers, setRawManagers] = useState<Manager[]>(() => initialSnapshot?.managers ?? INITIAL_MANAGERS);
   const [rawBranches, setBranches] = useState<Branch[]>(() => initialSnapshot?.branches ?? INITIAL_BRANCHES);
@@ -806,7 +841,15 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const employees = useMemo(() => rawEmployees.filter((e) => (e.companyId || 'comp-1') === activeCompanyId), [rawEmployees, activeCompanyId]);
   const savedRateSheets = useMemo(() => rawSavedRateSheets.filter((s) => (s.companyId || 'comp-1') === activeCompanyId), [rawSavedRateSheets, activeCompanyId]);
 
+  const loggedInManager = useMemo(() => {
+    if (authSession?.role !== 'manager' || !authSession.managerId) return null;
+    return rawManagers.find((m) => m.id === authSession.managerId) || null;
+  }, [authSession, rawManagers]);
+
   const setRoleView = (role: UserRoleView) => {
+    if (authSession?.role === 'manager' && role !== 'manager') {
+      return;
+    }
     setRoleViewState(role);
     if ((role === 'manager' || role === 'user') && selectedBranchId === 'ALL' && branches[0]) {
       setSelectedBranchId(branches[0].id);
@@ -970,16 +1013,158 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify('Offline Queue Synced', `${count} offline entry(s) synchronized to cloud ledger.`, 'success');
   };
 
-  const loginUser = (email: string) => {
-    setIsAuthenticated(true);
-    setCompanies((prev) => prev.map((c) => (c.id === activeCompanyId ? { ...c, email } : c)));
-    setCurrentPage('dashboard');
-    notify('Welcome to Smart Dairy ERP', `Signed in as ${email}`);
+  useEffect(() => {
+    try {
+      if (authSession) {
+        window.localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(authSession));
+      } else {
+        window.localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [authSession]);
+
+  const loginUser = (
+    emailInput: string,
+    passwordInput = 'dairy@2026',
+    targetRole?: 'superadmin' | 'admin'
+  ): { ok: boolean; error?: string } => {
+    const email = emailInput.trim().toLowerCase();
+    const pass = passwordInput.trim();
+    if (!email) {
+      return { ok: false, error: 'Please enter your username.' };
+    }
+
+    const isSuperAdmin =
+      targetRole === 'superadmin' ||
+      email === 'superadmin@smartdairy.in' ||
+      email === 'superadmin@dairy.in';
+
+    if (isSuperAdmin) {
+      if (pass && pass !== 'super@2026' && pass !== 'dairy@2026') {
+        return { ok: false, error: 'Invalid password for Super Admin (Demo: super@2026).' };
+      }
+      const session: AuthSession = {
+        role: 'superadmin',
+        email,
+        displayName: 'Platform Super Admin',
+      };
+      setAuthSession(session);
+      setRoleViewState('superadmin');
+      setSelectedBranchId('ALL');
+      openModule('dashboard', 'overview');
+      notify('Welcome Super Admin', `Signed in as ${email}`);
+      return { ok: true };
+    }
+
+    const matchedCompany =
+      companies.find((c) => c.email.toLowerCase() === email) || activeCompany;
+
+    if (matchedCompany && !matchedCompany.active) {
+      return {
+        ok: false,
+        error: `Company "${matchedCompany.name}" is currently Inactive. Contact Super Admin.`,
+      };
+    }
+
+    if (pass && pass !== 'dairy@2026' && pass !== 'admin@2026') {
+      return { ok: false, error: 'Invalid password (Demo: dairy@2026).' };
+    }
+
+    if (matchedCompany && !matchedCompany.setActive) {
+      setCompanies((prev) => prev.map((c) => ({ ...c, setActive: c.id === matchedCompany.id })));
+    }
+
+    const session: AuthSession = {
+      role: 'admin',
+      email,
+      displayName: matchedCompany?.ownerName || 'Owner / Admin',
+      companyId: matchedCompany?.id || activeCompanyId,
+    };
+    setAuthSession(session);
+    setRoleViewState('admin');
+    setSelectedBranchId('ALL');
+    openModule('dashboard', 'overview');
+    notify('Welcome to Smart Dairy ERP', `Signed in as ${session.displayName} (${matchedCompany.name})`);
+    return { ok: true };
+  };
+
+  const loginManager = (
+    identifierInput: string,
+    passwordInput: string
+  ): { ok: boolean; error?: string; manager?: Manager } => {
+    const identifier = identifierInput.trim().toLowerCase();
+    const pass = passwordInput.trim();
+    if (!identifier) {
+      return { ok: false, error: 'Enter your Manager Username, Email, or Manager ID.' };
+    }
+
+    const matched = rawManagers.find(
+      (m) =>
+        m.username.toLowerCase() === identifier ||
+        m.email.toLowerCase() === identifier ||
+        m.code.toLowerCase() === identifier ||
+        m.mobile.toLowerCase() === identifier
+    );
+
+    if (!matched) {
+      return { ok: false, error: 'No manager found with that Username, Email, or Manager ID.' };
+    }
+    if (!matched.active) {
+      return {
+        ok: false,
+        error: `Manager account "${matched.name}" (${matched.code}) is Inactive. Contact your Owner / Admin.`,
+      };
+    }
+
+    const mgrCompany = companies.find((c) => c.id === matched.companyId);
+    if (mgrCompany && !mgrCompany.active) {
+      return {
+        ok: false,
+        error: `Company "${mgrCompany.name}" is currently Inactive. Please contact Admin.`,
+      };
+    }
+
+    const expectedPass = matched.password || 'manager@2026';
+    if (pass !== expectedPass) {
+      return { ok: false, error: 'Invalid manager password (Default demo: manager@2026).' };
+    }
+
+    if (mgrCompany && !mgrCompany.setActive) {
+      setCompanies((prev) => prev.map((c) => ({ ...c, setActive: c.id === mgrCompany.id })));
+    }
+
+    const firstAllowedModule: MainModuleId = matched.permissions.farmerOnboard
+      ? 'farmer_onboard'
+      : matched.permissions.milkCollection
+        ? 'manager_collection'
+        : matched.permissions.rateSheet
+          ? 'milk_rate_sheet'
+          : matched.permissions.farmerHistory
+            ? 'farmer_history'
+            : 'my_profile';
+
+    const session: AuthSession = {
+      role: 'manager',
+      email: matched.email || matched.username,
+      displayName: matched.name,
+      managerId: matched.id,
+      companyId: matched.companyId,
+    };
+    setAuthSession(session);
+    setRoleViewState('manager');
+    setSelectedBranchId(matched.branchId || 'ALL');
+    openModule(firstAllowedModule);
+    notify(
+      `Welcome, ${matched.name}`,
+      `${matched.designation} • ${mgrCompany?.name || activeCompany.name}`
+    );
+    return { ok: true, manager: matched };
   };
 
   const logoutUser = () => {
-    setIsAuthenticated(false);
-    setCurrentPage('setup');
+    setAuthSession(null);
     notify('Signed Out', 'You have safely exited your session.', 'info');
   };
 
@@ -3378,10 +3563,13 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         offlinePendingCount,
         syncOfflineQueue,
         isAuthenticated,
+        authSession,
+        loggedInManager,
         userActionPermissions,
         toggleUserActionPermission,
         setUserActionPermissionsBatch,
         loginUser,
+        loginManager,
         logoutUser,
         companies,
         activeCompany,

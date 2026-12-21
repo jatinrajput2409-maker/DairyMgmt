@@ -21,6 +21,7 @@ export interface ManagerFormState {
   salaryMonthly: number;
   aadharLast4: string;
   username: string;
+  password: string;
   active: boolean;
   permissions: {
     farmerOnboard: boolean;
@@ -201,6 +202,18 @@ export const ManagerForm: React.FC<ManagerFormProps> = ({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Login Password (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder="Default: manager@2026"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
               <div>
                 <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
                   Aadhar Last 4 Digits

@@ -107,6 +107,7 @@ export interface Manager {
   salaryMonthly: number;
   aadharMasked?: string;
   username: string;
+  password?: string;
   active: boolean;
   joinedDate: string;
   permissions: {
@@ -115,6 +116,14 @@ export interface Manager {
     rateSheet: boolean;
     farmerHistory: boolean;
   };
+}
+
+export interface AuthSession {
+  role: UserRoleView;
+  email: string;
+  displayName: string;
+  managerId?: string;
+  companyId?: string;
 }
 
 export interface Farmer {

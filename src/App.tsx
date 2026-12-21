@@ -25,14 +25,38 @@ import { AccessControlPage } from './pages/admin/AccessControlPage';
 import { MyProfilePage } from './pages/auth/MyProfilePage';
 
 const AppRouter: React.FC = () => {
-  const { activeModule, isAuthenticated } = useDairy();
+  const { activeModule, isAuthenticated, roleView, loggedInManager } = useDairy();
 
   if (!isAuthenticated) {
     return <AuthAndSetupPage />;
   }
 
+  const isManagerAllowedModule = (mod: typeof activeModule) => {
+    if (mod === 'my_profile' || mod === 'farmer_khata' || mod === 'manager_settings' || mod === 'reports') {
+      return true;
+    }
+    if (mod === 'farmer_onboard') return loggedInManager ? loggedInManager.permissions.farmerOnboard : true;
+    if (mod === 'manager_collection') return loggedInManager ? loggedInManager.permissions.milkCollection : true;
+    if (mod === 'milk_rate_sheet') return loggedInManager ? loggedInManager.permissions.rateSheet : true;
+    if (mod === 'farmer_history') return loggedInManager ? loggedInManager.permissions.farmerHistory : true;
+    return false;
+  };
+
+  const effectiveModule =
+    roleView === 'manager' && !isManagerAllowedModule(activeModule)
+      ? loggedInManager && !loggedInManager.permissions.farmerOnboard
+        ? loggedInManager.permissions.milkCollection
+          ? 'manager_collection'
+          : loggedInManager.permissions.rateSheet
+            ? 'milk_rate_sheet'
+            : loggedInManager.permissions.farmerHistory
+              ? 'farmer_history'
+              : 'my_profile'
+        : 'farmer_onboard'
+      : activeModule;
+
   const renderModule = () => {
-    switch (activeModule) {
+    switch (effectiveModule) {
       case 'dashboard':
         return <DashboardPage />;
       case 'company_onboard':

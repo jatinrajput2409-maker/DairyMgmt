@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import {
   Building2,
   Crown,
@@ -25,6 +25,7 @@ const DetailRow: React.FC<{ label: string; value: React.ReactNode }> = ({ label,
 export const MyProfilePage: React.FC = () => {
   const {
     roleView,
+    loggedInManager,
     activeCompany,
     companies,
     allManagers,
@@ -141,7 +142,7 @@ export const MyProfilePage: React.FC = () => {
   }
 
   // Manager role view
-  const currentManager = managers[0] || allManagers[0];
+  const currentManager = loggedInManager || managers[0] || allManagers[0];
   const managerBranch = branches.find((b) => b.id === currentManager?.branchId);
 
   return (
