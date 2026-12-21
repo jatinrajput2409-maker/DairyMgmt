@@ -2627,7 +2627,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const reverseFarmerLedgerEntry = (entryId: string, reason: string): LedgerActionResult => {
     if (!effectiveLedgerPermissions.canReverseTransaction) {
-      notify('Authorization Required', 'Only Super Admin, Owner/Admin, or authorized Managers can reverse financial entries.', 'error');
+      notify('Authorization Required', 'Only Super Admin, Admin, or authorized Managers can reverse financial entries.', 'error');
       return { ok: false, error: 'Unauthorized reversal' };
     }
 

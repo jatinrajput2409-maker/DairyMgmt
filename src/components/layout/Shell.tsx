@@ -13,19 +13,18 @@ import {
   LogOut,
   Menu,
   Moon,
-  RefreshCw,
+  // RefreshCw,
   Search,
   Settings,
   Shield,
-  ShoppingCart,
   Sun,
   Table2,
   UserCog,
   ShieldCheck,
   UserPlus,
   Wallet,
-  Wifi,
-  WifiOff,
+  // Wifi,
+  // WifiOff,
   X,
 } from 'lucide-react';
 import { useDairy } from '../../context/DairyContext';
@@ -143,10 +142,10 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
     activeCompany,
     branches,
     business,
-    isOfflineMode,
-    toggleOfflineMode,
-    offlinePendingCount,
-    syncOfflineQueue,
+    // isOfflineMode,
+    // toggleOfflineMode,
+    // offlinePendingCount,
+    // syncOfflineQueue,
     notifications,
     markAllNotificationsRead,
     farmers,
@@ -389,26 +388,28 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
             </div>
 
             <div className="flex items-center gap-1.5">
+              {/* Add Milk, New Bill and WiFi toggle commented out (not deleted) */}
+              {/*
               {roleView !== 'superadmin' && roleView !== 'manager' && (
                 <>
                   <button
                     onClick={() => openModule('procurement', 'collection')}
                     className="hidden items-center gap-1 rounded-xl bg-green-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-green-800 xl:inline-flex"
                   >
-                    <Droplets className="h-3.5 w-3.5" />
                     {t.quickCollection}
                   </button>
                   <button
                     onClick={() => openModule('sales', 'pos')}
                     className="hidden items-center gap-1 rounded-xl border border-green-700 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-800 hover:bg-green-100 xl:inline-flex dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                   >
-                    <ShoppingCart className="h-3.5 w-3.5" />
                     {t.posBilling}
                   </button>
                 </>
               )}
+              */}
 
-              {/* Offline Sync */}
+              {/* Offline Sync commented out (not deleted) */}
+              {/*
               <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
                 <button
                   onClick={toggleOfflineMode}
@@ -430,6 +431,7 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
                   </button>
                 )}
               </div>
+              */}
 
               {/* Language */}
               <button

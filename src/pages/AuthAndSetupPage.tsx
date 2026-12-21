@@ -480,7 +480,7 @@ export const AuthAndSetupPage: React.FC = () => {
           <div className="grid gap-3 md:grid-cols-2">
             {[
               { role: 'Super Admin', scope: 'SaaS Tenants, Plans, Audit Logs, Backups', badge: 'Platform' as const },
-              { role: 'Dairy Admin (Owner)', scope: 'All Branches, Rates, Finance, Setup', badge: 'Full' as const },
+              { role: 'Dairy Admin', scope: 'All Branches, Rates, Finance, Setup', badge: 'Full' as const },
               { role: 'Branch Manager', scope: 'Assigned Branch Ops, Staff, Reports', badge: 'Branch' as const },
               { role: 'Operator / Staff', scope: 'Collection Desk, POS Billing, Delivery', badge: 'Desk' as const },
             ].map((r) => (

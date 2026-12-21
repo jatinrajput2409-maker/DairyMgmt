@@ -557,7 +557,7 @@ export const FarmerFinancialReportsTab: React.FC<{
             <div className="flex items-start gap-2 rounded-xl bg-emerald-50/70 p-2.5 text-[11px] text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                Super Admin & Owner/Admin always retain full financial access. Transactions are
+                Super Admin & Admin always retain full financial access. Transactions are
                 immutable and can only be corrected via authorized Reversal / Adjustment entries.
               </span>
             </div>

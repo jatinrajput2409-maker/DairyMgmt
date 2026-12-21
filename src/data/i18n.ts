@@ -2,7 +2,7 @@ import type { Language, MainModuleId, NavPage, UserRoleView } from '../types/erp
 
 export const ROLE_LABELS: Record<UserRoleView, { en: string; hi: string; short: string }> = {
   superadmin: { en: 'Super Admin', hi: 'सुपर एडमिन', short: 'All Dairies' },
-  admin: { en: 'Owner / Admin', hi: 'मालिक / एडमिन', short: 'Full Access' },
+  admin: { en: 'Admin', hi: 'एडमिन', short: 'Full Access' },
   manager: { en: 'Manager', hi: 'मैनेजर', short: 'Branch' },
   user: { en: 'Staff', hi: 'स्टाफ', short: 'Daily Work' },
 };

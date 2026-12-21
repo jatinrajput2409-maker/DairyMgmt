@@ -88,7 +88,7 @@ export const MyProfilePage: React.FC = () => {
                   <h2 className="text-base font-bold text-slate-900 dark:text-white">
                     {activeCompany.ownerName}
                   </h2>
-                  <Badge variant="green">Owner / Admin</Badge>
+                  <Badge variant="green">Admin</Badge>
                 </div>
                 <p className="text-xs text-slate-500">
                   {activeCompany.name} • {activeCompany.code}
