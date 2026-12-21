@@ -361,11 +361,6 @@ export const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => 
                     onChange={(e) => setSelectedBranchId(e.target.value)}
                     className="min-w-0 truncate bg-transparent text-xs font-semibold text-slate-700 outline-none dark:text-slate-200"
                   >
-                    {roleView === 'admin' && (
-                      <option value="ALL" className="dark:bg-slate-900">
-                        {t.allBranches} ({branches.length})
-                      </option>
-                    )}
                     {branches.map((b) => (
                       <option key={b.id} value={b.id} className="dark:bg-slate-900">
                         {b.name}
