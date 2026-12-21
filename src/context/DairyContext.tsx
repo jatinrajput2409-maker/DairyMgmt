@@ -296,6 +296,7 @@ interface DairyContextValue {
     farmerId: string;
     milkType: 'Cow' | 'Buffalo';
     shift: 'Morning' | 'Evening';
+    date?: string;
     quantityL: number;
     fat: number;
     snf: number;
@@ -1351,6 +1352,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     farmerId: string;
     milkType: 'Cow' | 'Buffalo';
     shift: 'Morning' | 'Evening';
+    date?: string;
     quantityL: number;
     fat: number;
     snf: number;
@@ -1368,13 +1370,14 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const rateBreakdown = input.overrideBreakdown || calc.breakdown;
     const branchId = selectedBranchId === 'ALL' ? farmer.branchId : selectedBranchId;
     const receiptNo = `MC-${2606 + collections.length}`;
+    const collectionDate = input.date || TODAY;
     const time = new Date().toTimeString().slice(0, 5);
 
     const newCol: MilkCollection = {
       id: `col-${Date.now()}`,
       companyId: activeCompanyId,
       receiptNo,
-      date: TODAY,
+      date: collectionDate,
       time,
       shift: input.shift,
       farmerId: farmer.id,
@@ -1406,9 +1409,9 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         farmerName: farmer.name,
         farmerCode: farmer.code,
         branchId,
-        date: TODAY,
+        date: collectionDate,
         time,
-        dateTime: `${TODAY} ${time}`,
+        dateTime: `${collectionDate} ${time}`,
         description: `${input.shift} ${input.milkType} Milk (${input.quantityL}L @ ₹${ratePerL}/L • FAT ${input.fat}%, LR ${input.clr})`,
         transactionType: 'Milk Earnings',
         creditAmount: totalAmount,
@@ -1455,7 +1458,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       {
         id: `sm-${Date.now()}`,
         companyId: activeCompanyId,
-        dateTime: `${TODAY} ${time}`,
+        dateTime: `${collectionDate} ${time}`,
         itemName: `Raw ${input.milkType} Milk`,
         itemType: 'Raw Milk',
         changeQty: input.quantityL,

@@ -1,14 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
-  FileSpreadsheet,
-  FileText,
   Printer,
   RotateCcw,
   Shield,
   ShieldCheck,
 } from 'lucide-react';
 import { useDairy } from '../../context/DairyContext';
-import { Badge, Card, exportToExcel, exportToPdf, formatINR } from '../ui/Common';
+import { Badge, Card, ExportMenuButton, exportToExcel, exportToPdf, formatINR } from '../ui/Common';
 import type { Farmer } from '../../types/erp';
 import { TODAY } from '../../data/mockData';
 import {
@@ -328,9 +326,8 @@ export const FarmerFinancialReportsTab: React.FC<{
         action={
           effectiveLedgerPermissions.canExportReports && (
             <div className="no-print flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
+              <ExportMenuButton
+                onExportExcel={() =>
                   exportToExcel(
                     reportPayload.filename,
                     reportPayload.title,
@@ -338,21 +335,10 @@ export const FarmerFinancialReportsTab: React.FC<{
                     reportPayload.rows
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                Excel
-              </button>
-              <button
-                type="button"
-                onClick={() =>
+                onExportPdf={() =>
                   exportToPdf(reportPayload.title, reportPayload.headers, reportPayload.rows)
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                PDF
-              </button>
+              />
               <button
                 type="button"
                 onClick={() => window.print()}

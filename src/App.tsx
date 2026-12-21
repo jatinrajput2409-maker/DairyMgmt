@@ -2,8 +2,8 @@ import React from 'react';
 import { DairyProvider, useDairy } from './context/DairyContext';
 import { Shell } from './components/layout/Shell';
 import { ToastContainer } from './components/ui/Common';
-import { AuthAndSetupPage } from './pages/AuthAndSetupPage';
-import { DashboardPage } from './pages/DashboardPage';
+import { AuthAndSetupPage } from './pages/auth/AuthAndSetupPage';
+import { DashboardPage } from './pages/dashboard/DashboardPage';
 import {
   AdminManagerOnboardModule,
   CompanyOnboardModule,
@@ -19,10 +19,10 @@ import {
   SalesModule,
   SetupModule,
 } from './pages/ModuleHubPages';
-import { ReportsPage } from './pages/ReportsPage';
-import { AdminAndSaasPage } from './pages/AdminAndSaasPage';
-import { AccessControlPage } from './pages/AccessControlPage';
-import { MyProfilePage } from './pages/MyProfilePage';
+import { ReportsPage } from './pages/reports/ReportsPage';
+import { AdminAndSaasPage } from './pages/admin/AdminAndSaasPage';
+import { AccessControlPage } from './pages/admin/AccessControlPage';
+import { MyProfilePage } from './pages/auth/MyProfilePage';
 
 const AppRouter: React.FC = () => {
   const { activeModule, isAuthenticated } = useDairy();
